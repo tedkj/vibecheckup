@@ -1,0 +1,162 @@
+// The Save report dialog (the customer's name, the technician line) and
+// Settings (the technician line). They lay out; Rust keeps the values and decides.
+
+import { Theme, Type, Button, ButtonKind, Field, Dialog } from "@vibeware";
+
+export component SaveDialog {
+    in-out property <string> customer;
+    // "Ted · Pinpoint · 900 00 000", or "" when Settings has none.
+    in property <string> tech;
+    callback save();
+    callback cancel();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: "Save report";
+        dialog-width: 440px;
+        accepted => { root.save(); }
+        cancelled => { root.cancel(); }
+        Text {
+            text: "The customer's report: one web page that opens in the browser, to print or keep.";
+            wrap: word-wrap;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            min-height: self.preferred-height;
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Customer name (optional, never saved)";
+                font-size: Type.small;
+                color: Theme.ink-3;
+                accessible-role: none;
+            }
+            Field {
+                a11y-name: "Customer name";
+                placeholder: "On the report only";
+                text <=> root.customer;
+                accepted => { root.save(); }
+            }
+        }
+        Text {
+            text: root.tech != "" ? "Technician line: " + root.tech : "No technician line: add one in Settings.";
+            wrap: word-wrap;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            min-height: self.preferred-height;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: "Cancel";
+                kind: ButtonKind.ghost;
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Save…";
+                kind: ButtonKind.primary;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// One labelled field of the settings: Escape puts back what it had when the dialog opened (and
+// goes no further); with nothing to put back it lets the dialog cancel.
+component SettingField {
+    in property <string> label;
+    in property <string> original;
+    in-out property <string> text;
+    callback accepted();
+    VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: root.label;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            accessible-role: none;
+        }
+        Field {
+            a11y-name: root.label;
+            text <=> root.text;
+            accepted => { root.accepted(); }
+            escaped => {
+                if (root.text != root.original) {
+                    root.text = root.original;
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
+}
+
+export component SettingsDialog {
+    in property <string> name0;
+    in property <string> company0;
+    in property <string> phone0;
+    in property <string> email0;
+    callback save(string, string, string, string);
+    callback cancel();
+
+    property <string> name: root.name0;
+    property <string> company: root.company0;
+    property <string> phone: root.phone0;
+    property <string> email: root.email0;
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: "Settings";
+        dialog-width: 420px;
+        accepted => { root.save(root.name, root.company, root.phone, root.email); }
+        cancelled => { root.cancel(); }
+        Text {
+            text: "The technician line at the foot of every report. Empty fields are left out; all empty: no line.";
+            wrap: word-wrap;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            min-height: self.preferred-height;
+        }
+        SettingField {
+            label: "Name";
+            original: root.name0;
+            text <=> root.name;
+            accepted => { root.save(root.name, root.company, root.phone, root.email); }
+        }
+        SettingField {
+            label: "Company";
+            original: root.company0;
+            text <=> root.company;
+            accepted => { root.save(root.name, root.company, root.phone, root.email); }
+        }
+        SettingField {
+            label: "Phone";
+            original: root.phone0;
+            text <=> root.phone;
+            accepted => { root.save(root.name, root.company, root.phone, root.email); }
+        }
+        SettingField {
+            label: "Email";
+            original: root.email0;
+            text <=> root.email;
+            accepted => { root.save(root.name, root.company, root.phone, root.email); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: "Cancel";
+                kind: ButtonKind.ghost;
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Save";
+                kind: ButtonKind.primary;
+                clicked => { root.save(root.name, root.company, root.phone, root.email); }
+            }
+        }
+    }
+}

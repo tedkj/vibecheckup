@@ -1,0 +1,146 @@
+# The processors Microsoft supports for Windows 11, from its published lists for the newest
+# version that has them (25H2; none yet for 26H1 or 26H2):
+#   learn.microsoft.com/windows-hardware/design/minimum/supported/windows-11-25h2-supported-intel-processors     (updated 2026-02-11)
+#   learn.microsoft.com/windows-hardware/design/minimum/supported/windows-11-25h2-supported-amd-processors       (updated 2025-10-30)
+#   learn.microsoft.com/windows-hardware/design/minimum/supported/windows-11-25h2-supported-qualcomm-processors  (updated 2026-10-02)
+# Microsoft lists series, not models. Each line is one series: a key the code derives from the
+# processor's model (src/win11.rs `candidates`) and Microsoft's own name for the series. A
+# processor whose model gives no listed key is "not on Microsoft's list"; one whose name gives
+# no model at all is "unknown". The first line that starts with "date:" is shown in the row.
+date: 2026-10-22
+#
+# ---- Intel ----
+intel:atom-x7000 | Atom X7000 Series
+intel:celeron-3000 | Celeron 3000 Series
+intel:celeron-4000 | Celeron 4000 Series
+intel:celeron-5000 | Celeron 5000 Series
+intel:celeron-6000 | Celeron 6000 Series
+intel:celeron-7000 | Celeron 7000 Series
+intel:celeron-g4000 | Celeron G4000 Series
+intel:celeron-g5000 | Celeron G5000 Series
+intel:celeron-g6000 | Celeron G6000 Series
+intel:celeron-j4000 | Celeron J4000 Series
+intel:celeron-n4000 | Celeron N4000 Series
+intel:celeron-n5000 | Celeron N5000 Series
+intel:core-i3-gen8 | 8th Generation Core i3 Processors
+intel:core-i5-gen8 | 8th Generation Core i5 Processors
+intel:core-i7-gen8 | 8th Generation Core i7 Processors
+intel:core-i9-gen8 | 8th Generation Core i9 Processors
+intel:core-m-gen8 | 8th Generation Core m Processors
+intel:core-i3-gen9 | 9th Generation Core i3 Processors
+intel:core-i5-gen9 | 9th Generation Core i5 Processors
+intel:core-i7-gen9 | 9th Generation Core i7 Processors
+intel:core-i9-gen9 | 9th Generation Core i9 Processors
+intel:core-i3-gen10 | 10th Generation Core i3 Processors
+intel:core-i5-gen10 | 10th Generation Core i5 Processors
+intel:core-i7-gen10 | 10th Generation Core i7 Processors
+intel:core-i9-gen10 | 10th Generation Core i9 Processors
+intel:core-i3-gen11 | 11th Generation Core i3 Processors
+intel:core-i5-gen11 | 11th Generation Core i5 Processors
+intel:core-i7-gen11 | 11th Generation Core i7 Processors
+intel:core-i9-gen11 | 11th Generation Core i9 Processors
+intel:core-i3-gen12 | 12th Generation Core i3 Processors
+intel:core-i5-gen12 | 12th Generation Core i5 Processors
+intel:core-i7-gen12 | 12th Generation Core i7 Processors
+intel:core-i9-gen12 | 12th Generation Core i9 Processors
+intel:core-i3-gen13 | 13th Generation Core i3 Processors
+intel:core-i5-gen13 | 13th Generation Core i5 Processors
+intel:core-i7-gen13 | 13th Generation Core i7 Processors
+intel:core-i9-gen13 | 13th Generation Core i9 Processors
+intel:core-i3-gen14 | Core i3 Processors (14th Generation)
+intel:core-i5-gen14 | Core i5 processors (14th Generation)
+intel:core-i7-gen14 | Core i7 processors (14th Generation)
+intel:core-i9-gen14 | Core i9 processors (14th Generation)
+intel:core-n300 | Core Processor N300 Series
+intel:core-s1 | Core Processors (Series 1)
+intel:core-s2 | Core Processors (Series 2)
+intel:core-ultra-s1 | Core Ultra Processors (Series 1)
+intel:core-ultra-s2 | Core Ultra Processors (Series 2)
+intel:core-ultra-s3 | Core Ultra Processors (Series 3)
+intel:pentium-6800 | Pentium 6800 Series
+intel:pentium-gold-4000u | Pentium Gold 4000U Series
+intel:pentium-gold-4000y | Pentium Gold 4000Y Series
+intel:pentium-gold-5000 | Pentium Gold 5000 Series
+intel:pentium-gold-6000 | Pentium Gold 6000 Series
+intel:pentium-gold-6000y | Pentium Gold 6000Y Series
+intel:pentium-gold-7000 | Pentium Gold 7000 Series
+intel:pentium-gold-8000 | Pentium Gold 8000 Series
+intel:pentium-gold-g5000 | Pentium Gold G5000 Series
+intel:pentium-gold-g7000 | Pentium Gold G7000 Series
+intel:pentium-silver-j5000 | Pentium Silver J5000 Series
+intel:pentium-silver-n6000 | Pentium Silver N6000 Series
+intel:processor-300 | Intel 300 Processor for Desktop
+intel:processor-n100 | N100 Series
+intel:processor-n200 | N200 Series
+intel:processor-n90 | N90 Series
+intel:processor-u300 | U300 series
+intel:xeon-w-1200 | Xeon W-1200 Series
+intel:xeon-w-1300 | Xeon W-1300 Series
+intel:xeon-w-2400 | Xeon W-2400 Series
+intel:xeon-w-2500 | Xeon W-2500 Series
+intel:xeon-w-3300 | Xeon W-3300 Series
+intel:xeon-w-3400 | Xeon W-3400 Series
+intel:xeon-w-3500 | Xeon W-3500 Series
+intel:xeon-w-10000m | Xeon W-10000M Series
+intel:xeon-w-11000m | Xeon W-11000M Series
+intel:xeon-scalable-gen1 | Xeon Scalable Processors
+intel:xeon-scalable-gen2 | 2nd Generation Xeon Scalable Processors
+intel:xeon-scalable-gen3 | 3rd Generation Xeon Scalable Processors
+intel:xeon-scalable-gen4 | 4th Generation Xeon Scalable Processors
+intel:xeon-scalable-gen5 | 5th Generation Xeon Scalable Processors
+intel:xeon-d-1700 | Xeon D-1700 Series
+intel:xeon-d-1800 | Xeon D-1800 Series
+intel:xeon-d-2700 | Xeon D-2700 Series
+intel:xeon-d-2800 | Xeon D-2800 Series
+intel:xeon-e-2100 | Xeon E-2100 Series
+intel:xeon-e-2200 | Xeon E-2200 Series
+intel:xeon-e-2300 | Xeon E-2300 Series
+intel:xeon-e-2400 | Xeon E-2400 Series
+intel:xeon-600 | Xeon 600 Processors for Workstation
+#
+# ---- AMD ----
+# "Athlon | 7000 U Series | All except U Series": read as only the U models of the 7000 series.
+amd:athlon-7000u | Athlon 7000 U Series
+amd:epyc-4004 | EPYC 4004 Series
+amd:epyc-4005 | EPYC 4005 Series
+amd:epyc-7003 | EPYC 7003 Series
+amd:epyc-8004 | EPYC 8004 Series
+amd:epyc-9004 | EPYC 9004 Series
+amd:epyc-9005 | EPYC 9005 Series
+amd:ryzen-10 | Ryzen 10 Series
+amd:ryzen-100 | Ryzen 100 Series
+amd:ryzen-200 | Ryzen 200 Series
+amd:ryzen-ai-300 | Ryzen AI 300 Series
+amd:ryzen-ai-max-300 | Ryzen AI Max 300 Series
+amd:ryzen-ai-z2-extreme | Ryzen AI Z2 Extreme
+amd:ryzen-z1 | Ryzen Z1 Series
+amd:ryzen-z2 | Ryzen Z2 Series
+# "3000 Series, except G & GE": a 3000-series G or GE model gives the key ryzen-3000-g.
+amd:ryzen-3000 | Ryzen 3000 Series (not G or GE)
+amd:ryzen-4000 | Ryzen 4000 Series
+amd:ryzen-5000 | Ryzen 5000 Series
+amd:ryzen-6000 | Ryzen 6000 Series
+amd:ryzen-7000 | Ryzen 7000 Series
+amd:ryzen-8000 | Ryzen 8000 Series
+amd:ryzen-9000 | Ryzen 9000 Series
+amd:ryzen-pro-3000 | Ryzen PRO 3000 Series (not G or GE)
+amd:ryzen-pro-4000 | Ryzen PRO 4000 Series
+amd:ryzen-pro-5000 | Ryzen PRO 5000 Series
+amd:ryzen-pro-6000 | Ryzen PRO 6000 Series
+amd:ryzen-pro-7000 | Ryzen PRO 7000 Series
+amd:ryzen-pro-8000 | Ryzen PRO 8000 Series
+amd:ryzen-pro-9000 | Ryzen PRO 9000 Series
+amd:threadripper-3000 | Ryzen Threadripper 3000 Series
+amd:threadripper-7000 | Ryzen Threadripper 7000 Series
+amd:threadripper-9000 | Ryzen Threadripper 9000 Series
+amd:threadripper-pro-3000wx | Ryzen Threadripper PRO 3000 WX-Series
+amd:threadripper-pro-5000wx | Ryzen Threadripper PRO 5000 WX-Series
+amd:threadripper-pro-7000wx | Ryzen Threadripper PRO 7000 WX-Series
+amd:threadripper-pro-9000wx | Ryzen Threadripper PRO 9000 WX-Series
+#
+# ---- Qualcomm ----
+qualcomm:x1 | Snapdragon X (X1)
+qualcomm:x1p | Snapdragon X Plus (X1P)
+qualcomm:x1e | Snapdragon X Elite (X1E)
+qualcomm:x2p | Snapdragon X2 Plus (X2P)
+qualcomm:x2e | Snapdragon X2 Elite (X2E)

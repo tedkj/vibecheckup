@@ -1,0 +1,252 @@
+// VibeCheckup's main window. Layout and drawing only; every decision is made in Rust.
+
+import { Theme, Type, TipLayer, Toast, ToastKind } from "@vibeware";
+import { AboutDialog, CheckRow } from "brand.slint";
+import { TopBar } from "topbar.slint";
+import { VerdictStrip } from "verdict.slint";
+import { SecList } from "sections.slint";
+import { DetailPanel } from "detail.slint";
+import { SaveDialog, SettingsDialog } from "dialogs.slint";
+import { SecRow, DetailPair, VerdictInfo, DetailInfo } from "types.slint";
+
+export { SecRow, DetailPair, VerdictInfo, DetailInfo }
+
+export struct ToastItem {
+    id: int,
+    text: string,
+    kind: ToastKind,
+    action: string,
+}
+
+export component AppWindow inherits Window {
+    title: "VibeCheckup";
+    icon: @image-url("../assets/app-128.png");
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    min-width: 900px;
+    min-height: 600px;
+    // The rows' colour: it covers most of the window (one fill per frame, VIBEWARE.md). The
+    // bars and panels draw their own.
+    background: Theme.surface;
+    default-font-family: Type.ui;
+    default-font-size: Type.small;
+    default-font-weight: Type.regular;
+
+    in property <string> version;
+    in property <string> status-left;
+    in property <string> status-right;
+    in property <[ToastItem]> toasts;
+    in-out property <bool> about-open;
+    // About's version line and its install check (the controller's words and states).
+    in property <string> about-line;
+    in property <[CheckRow]> check-rows;
+    in property <bool> checking;
+    in property <bool> checked;
+
+    // ---- the bar ----
+    in property <bool> running;
+    in property <bool> admin-running;
+    in property <bool> can-admin;
+    in property <string> admin-tip;
+    in property <bool> has-report;
+    in property <bool> portable;
+    in property <string> portable-tip;
+
+    // ---- the answer, the rows, the detail ----
+    in property <VerdictInfo> verdict;
+    in property <[SecRow]> rows;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+    in property <DetailInfo> detail;
+    in property <[DetailPair]> detail-pairs;
+
+    // ---- the dialogs ----
+    in property <bool> save-open;
+    in-out property <string> save-customer;
+    in property <string> save-tech;
+    in property <bool> settings-open;
+    in property <string> tech-name;
+    in property <string> tech-company;
+    in property <string> tech-phone;
+    in property <string> tech-email;
+
+    property <bool> dialog-open: root.about-open || root.save-open || root.settings-open;
+
+    callback toggle-theme();
+    // About: "Check this install" pressed (the controller runs it on a worker, once at a time),
+    // and the website link.
+    callback check-install();
+    callback open-site();
+    callback toast-action(int);
+    callback toast-dismissed(int);
+    // A dialog closed: toasts behind it get their full time again (a toast in sight but out of
+    // reach must not expire).
+    callback dialogs-closed();
+    callback copy-text(string) -> bool;
+    callback run-again();
+    callback disk-health();
+    callback save-report();
+    callback save-confirm();
+    callback save-cancel();
+    callback copy-report() -> bool;
+    callback settings();
+    callback settings-save(string, string, string, string);
+    callback settings-cancel();
+    callback row-clicked(int);
+    // A key nothing focused took: Up/Down, Home/End, F5, Ctrl+C. True when Rust used it.
+    callback key(string, bool, bool) -> bool;
+
+    public function focus-list() {
+        list.focus-list();
+    }
+
+    changed dialog-open => {
+        if (!self.dialog-open) {
+            root.dialogs-closed();
+        }
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        // The window's key catcher is no Tab stop: a Tab past a dialog's last button must not land
+        // here, where Escape would not reach the dialog (About v2 has three stops; 2026-11-04).
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (!root.dialog-open && root.key(e.text, e.modifiers.control, e.modifiers.shift)) {
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            TopBar {
+                running: root.running;
+                admin-running: root.admin-running;
+                can-admin: root.can-admin;
+                admin-tip: root.admin-tip;
+                has-report: root.has-report;
+                portable: root.portable;
+                portable-tip: root.portable-tip;
+                inert: root.dialog-open;
+                run-again => { root.run-again(); }
+                disk-health => { root.disk-health(); }
+                save-report => { root.save-report(); }
+                copy-report => { root.copy-report() }
+                settings => { root.settings(); }
+                toggle-theme => { root.toggle-theme(); }
+                about => { root.about-open = true; }
+            }
+
+            VerdictStrip { v: root.verdict; }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                list := SecList {
+                    horizontal-stretch: 4;
+                    min-width: 420px;
+                    rows: root.rows;
+                    empty-text: "";
+                    scroll-to: root.scroll-to;
+                    scroll-seq: root.scroll-seq;
+                    inert: root.dialog-open;
+                    row-clicked(i) => { root.row-clicked(i); }
+                    key(t, c, s) => { root.key(t, c, s) }
+                }
+                Rectangle {
+                    width: 1px;
+                    background: Theme.line;
+                }
+                DetailPanel {
+                    horizontal-stretch: 5;
+                    min-width: 360px;
+                    d: root.detail;
+                    pairs: root.detail-pairs;
+                    inert: root.dialog-open;
+                }
+            }
+
+            // ---- the status line ----
+            Rectangle {
+                height: 26px;
+                background: Theme.bg;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: root.status-left;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                    Text {
+                        text: root.status-right;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Toasts, bottom right, newest at the bottom, above the status line. In sight behind a
+    // dialog (under its scrim), out of the Tab order there.
+    VerticalLayout {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - 40px;
+        width: 380px;
+        height: self.preferred-height;
+        spacing: 8px;
+        for t in root.toasts: Toast {
+            text: t.text;
+            kind: t.kind;
+            action: t.action;
+            inert: root.dialog-open;
+            action-clicked => { root.toast-action(t.id); }
+            dismissed => { root.toast-dismissed(t.id); }
+            copy => { root.copy-text(t.text) }
+        }
+    }
+
+    if root.save-open: SaveDialog {
+        width: root.width;
+        height: root.height;
+        customer <=> root.save-customer;
+        tech: root.save-tech;
+        save => { root.save-confirm(); }
+        cancel => { root.save-cancel(); }
+    }
+
+    if root.settings-open: SettingsDialog {
+        width: root.width;
+        height: root.height;
+        name0: root.tech-name;
+        company0: root.tech-company;
+        phone0: root.tech-phone;
+        email0: root.tech-email;
+        save(a, b, c, d) => { root.settings-save(a, b, c, d); }
+        cancel => { root.settings-cancel(); }
+    }
+
+    if root.about-open: AboutDialog {
+        width: root.width;
+        height: root.height;
+        line: root.about-line;
+        rows: root.check-rows;
+        checking: root.checking;
+        checked: root.checked;
+        check => { root.check-install(); }
+        open-site => { root.open-site(); }
+        closed => { root.about-open = false; }
+    }
+
+    TipLayer {
+        width: root.width;
+        height: root.height;
+    }
+}

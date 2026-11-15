@@ -1,0 +1,54 @@
+# When each Windows stops getting security updates: the last day it gets them, from Microsoft's
+# lifecycle pages (learn.microsoft.com/lifecycle/products/...). Microsoft writes the end as
+# 6:59:59 AM UTC the morning after (the end of the US Patch Tuesday); the date here is that day.
+# The first line below that starts with "checked:" is shown in About.
+checked: 2026-10-22
+#
+# windows | version | family | last day [| new-pcs: not offered as an update]
+# families: home-pro (Home, Pro, Pro Education, Pro for Workstations, SE), ent-edu (Enterprise,
+# Education, IoT Enterprise), ltsc (Enterprise LTSC/LTSB), iot-ltsc (IoT Enterprise LTSC).
+# Windows 10, page windows-10-home-and-pro and windows-10-enterprise-and-education:
+10 | 22H2 | home-pro | 2025-10-14
+10 | 22H2 | ent-edu | 2025-10-14
+10 | 21H2 | home-pro | 2023-06-13
+10 | 21H2 | ent-edu | 2024-06-11
+10 | 21H1 | home-pro | 2022-12-13
+10 | 21H1 | ent-edu | 2022-12-13
+10 | 20H2 | home-pro | 2022-05-10
+10 | 20H2 | ent-edu | 2023-05-09
+10 | 2004 | home-pro | 2021-12-14
+10 | 2004 | ent-edu | 2021-12-14
+10 | 1909 | home-pro | 2021-05-11
+10 | 1909 | ent-edu | 2022-05-10
+# Any older Windows 10 version ended before these; the same day stands in for them:
+10 | * | home-pro | 2021-05-11
+10 | * | ent-edu | 2021-05-11
+# The free extra year for home users (consumer Extended Security Updates). From
+# support.microsoft.com (Windows 10 Consumer ESU), not on learn.microsoft.com:
+10 | esu | home-pro | 2026-10-13
+# LTSC/LTSB, by build (windows-10-2016-ltsb, -enterprise-ltsc-2019/2021, -iot-enterprise-...):
+10 | ltsb2016 | ltsc | 2026-10-13
+10 | ltsb2016 | iot-ltsc | 2026-10-13
+10 | ltsc2019 | ltsc | 2029-01-09
+10 | ltsc2019 | iot-ltsc | 2029-01-09
+10 | ltsc2021 | ltsc | 2027-01-12
+10 | ltsc2021 | iot-ltsc | 2032-01-13
+# Windows 11, page windows-11-home-and-pro and windows-11-enterprise-and-education:
+11 | 21H2 | home-pro | 2023-10-10
+11 | 21H2 | ent-edu | 2024-10-08
+11 | 22H2 | home-pro | 2024-10-08
+11 | 22H2 | ent-edu | 2025-10-14
+11 | 23H2 | home-pro | 2025-11-11
+11 | 23H2 | ent-edu | 2026-11-10
+11 | 24H2 | home-pro | 2026-10-13
+11 | 24H2 | ent-edu | 2027-10-12
+11 | 25H2 | home-pro | 2027-10-12
+11 | 25H2 | ent-edu | 2028-10-10
+# 26H1 came only on new PCs (Snapdragon X2 and newer); it is never offered as an update:
+11 | 26H1 | home-pro | 2028-03-14 | new-pcs
+11 | 26H1 | ent-edu | 2029-03-13 | new-pcs
+11 | 26H2 | home-pro | 2028-10-09
+# Microsoft writes 10/9/2029 8:00:00 AM for this one (not 6:59:59 the morning after):
+11 | 26H2 | ent-edu | 2029-10-09
+11 | ltsc2024 | ltsc | 2029-10-09
+11 | ltsc2024 | iot-ltsc | 2034-10-10
