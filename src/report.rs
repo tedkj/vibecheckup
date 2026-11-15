@@ -100,7 +100,7 @@ pub fn html_path(p: std::path::PathBuf) -> std::path::PathBuf {
 }
 
 const CSS: &str = r#"
-:root { --ink: #1b1d21; --ink2: #4a4f57; --ink3: #7a8089; --line: #d9dbe0; --ok: #1f7a4d; --warn: #9a6200; --bad: #b3261e; --accent: #2f6fed; }
+:root { --ink: #1b1d21; --ink2: #4a4f57; --ink3: #595d64; --line: #d9dbe0; --ok: #1f7a4d; --warn: #9a6200; --bad: #b3261e; --accent: #2f6fed; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; color: var(--ink); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 main { max-width: 780px; margin: 0 auto; padding: 28px 24px 40px; }
