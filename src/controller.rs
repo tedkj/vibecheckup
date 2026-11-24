@@ -789,7 +789,8 @@ impl App {
             Admin::Failed(_) => "Admin check failed",
             Admin::Done { whole: true, .. } => "Admin check done",
             Admin::Done { whole: false, .. } => "Admin check ended early",
-            Admin::NotRun => "",
+            // NotAvailable is the command line's; the window never holds it.
+            Admin::NotRun | Admin::NotAvailable => "",
         }));
         drop(st);
         self.st.borrow_mut().sections = sections;
@@ -951,15 +952,13 @@ impl App {
         let tech = st.prefs.tech_line();
         drop(st);
         let (pc_name, model, serial) = match &summary {
-            Some(r) => {
-                let parsed = r.smbios.as_ref().ok().and_then(|b| crate::smbios::parse(b));
-                let sys = parsed.as_ref().and_then(crate::smbios::Smbios::system);
-                (
-                    r.name.clone().unwrap_or_default(),
-                    sections.iter().find(|x| x.id == Sec::Summary).map(|x| x.summary.clone()).unwrap_or(Txt::Raw(String::new())),
-                    sys.map(|x| crate::summary::maker_text(&x.serial)).unwrap_or_else(|| crate::say::t("unknown")),
-                )
-            }
+            // The serial marked as personal data at its source (`summary::report_serial`), the same
+            // words as before: the window's reports show it; the command line withholds it.
+            Some(r) => (
+                r.name.clone().unwrap_or_default(),
+                sections.iter().find(|x| x.id == Sec::Summary).map(|x| x.summary.clone()).unwrap_or(Txt::Raw(String::new())),
+                crate::summary::report_serial(r),
+            ),
             None => (String::new(), Txt::Raw(String::new()), crate::say::t("unknown")),
         };
         crate::report::Report { sections, checked, pc_name, model, serial, customer: String::new(), tech, version: crate::VERSION.into() }

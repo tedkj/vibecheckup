@@ -4,7 +4,7 @@
 
 use crate::backup::BackupRead;
 use crate::bitlocker::{Protection, VolumeLock, protection};
-use crate::say::{Txt, int, raw, t, tf};
+use crate::say::{Personal, Txt, int, private, raw, t, tf};
 use crate::section::{Finding, Fix, Group, Level, Sec, Section};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +134,7 @@ pub fn eval(r: &ProtectionRead) -> Section {
         Ok(accts) => {
             for a in accts {
                 let kfm: Vec<Txt> = [(a.desktop, t("Desktop")), (a.documents, t("Documents")), (a.pictures, t("Pictures"))].into_iter().filter(|x| x.0).map(|x| x.1).collect();
-                let who = if a.email.is_empty() { raw(a.account.clone()) } else { raw(a.email.clone()) };
+                let who = if a.email.is_empty() { raw(a.account.clone()) } else { private(Personal::Email, raw(a.email.clone())) };
                 g.add(tf("OneDrive ({0})", vec![who]), if kfm.is_empty() { t("signed in; Desktop, Documents and Pictures are not backed up") } else { tf("backs up {0}", vec![Txt::Join(kfm, ", ")]) });
             }
         }

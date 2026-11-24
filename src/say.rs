@@ -108,6 +108,26 @@ pub enum Txt {
     Stamp(Stamp),
     /// Parts joined by a separator (", ", " · ").
     Join(Vec<Txt>, &'static str),
+    /// Personal data beside the point of a check (a serial number, the SMBIOS UUID, an account's
+    /// e-mail address), marked where it is read: shown as the text inside everywhere VibeCheckup
+    /// shows it; the command line (companion.rs) withholds it unless asked for it (`--private`).
+    Private(Personal, Box<Txt>),
+}
+
+/// What kind of personal data a `Txt::Private` holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Personal {
+    /// The PC's serial number (SMBIOS) or a disk's (its storage descriptor).
+    Serial,
+    /// The PC's SMBIOS UUID: a lifelong hardware id.
+    Uuid,
+    /// The e-mail address of a signed-in account (OneDrive).
+    Email,
+}
+
+/// Personal data, marked (`Txt::Private`).
+pub fn private(kind: Personal, t: Txt) -> Txt {
+    Txt::Private(kind, Box::new(t))
 }
 
 /// A phrase from the table, no arguments.
@@ -134,6 +154,7 @@ impl Txt {
             Txt::Raw(s) => s.trim().is_empty(),
             Txt::T(k, a) => k.is_empty() && a.is_empty(),
             Txt::Join(v, _) => v.iter().all(Txt::is_empty),
+            Txt::Private(_, inner) => inner.is_empty(),
             _ => false,
         }
     }
@@ -150,6 +171,7 @@ impl Txt {
             Txt::LongDate(d) => format!("{} {} {}", d.d, MONTHS[(d.m as usize).clamp(1, 12) - 1], d.y),
             Txt::Stamp(s) => format!("{} {:02}:{:02}", Txt::Date(s.date).say(), s.h, s.min),
             Txt::Join(parts, sep) => parts.iter().map(Txt::say).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(sep),
+            Txt::Private(_, inner) => inner.say(),
         }
     }
 }

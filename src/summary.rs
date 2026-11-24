@@ -2,7 +2,7 @@
 //! (types 1, 2 and 3), and how long it has run. Placeholder strings show as "not set by the
 //! maker".
 
-use crate::say::{Txt, int, raw, t, tf};
+use crate::say::{Personal, Txt, int, private, raw, t, tf};
 use crate::section::{Finding, Group, Level, Sec, Section};
 use crate::smbios::{self, Chassis, Smbios};
 
@@ -38,6 +38,22 @@ pub fn maker_text(s: &Option<String>) -> Txt {
 
 fn real(s: &Option<String>) -> Option<String> {
     s.clone().filter(|v| !smbios::placeholder(v))
+}
+
+/// The PC's serial number, marked as personal data (`Txt::Private`) when the maker set one; "not
+/// set by the maker" otherwise.
+pub fn serial_text(sys: &smbios::System) -> Txt {
+    match real(&sys.serial) {
+        Some(_) => private(Personal::Serial, maker_text(&sys.serial)),
+        None => maker_text(&sys.serial),
+    }
+}
+
+/// The serial number in a report's header (the same marked text as the section's field), or
+/// "unknown" when the firmware tables say nothing about the PC.
+pub fn report_serial(r: &SummaryRead) -> Txt {
+    let parsed = r.smbios.as_ref().ok().and_then(|b| smbios::parse(b));
+    parsed.as_ref().and_then(Smbios::system).map(|x| serial_text(&x)).unwrap_or_else(|| t("unknown"))
 }
 
 pub fn chassis_word(c: Chassis) -> Txt {
@@ -110,13 +126,13 @@ pub fn eval(r: &SummaryRead) -> Section {
             if real(&sys.version).is_some() {
                 g.add(t("Version"), raw(sys.version.clone().unwrap_or_default()));
             }
-            g.mono(t("Serial number"), maker_text(&sys.serial));
+            g.mono(t("Serial number"), serial_text(sys));
             g.mono(t("SKU"), maker_text(&sys.sku));
             if real(&sys.family).is_some() {
                 g.add(t("Family"), raw(sys.family.clone().unwrap_or_default()));
             }
             g.mono(t("UUID"), match &sys.uuid {
-                Some(u) if smbios::uuid_set(u) => raw(smbios::uuid_text(u)),
+                Some(u) if smbios::uuid_set(u) => private(Personal::Uuid, raw(smbios::uuid_text(u))),
                 _ => t("not set by the maker"),
             });
         }

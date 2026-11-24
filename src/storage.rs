@@ -5,7 +5,7 @@
 use crate::disks::{DiskRead, StorageRead, VolumeRead, bus, bus_name};
 use crate::helper::{DiskRaw, what};
 use crate::nvme;
-use crate::say::{Txt, int, raw, t, tf};
+use crate::say::{Personal, Txt, int, private, raw, t, tf};
 use crate::section::{Finding, Fix, Group, Level, Sec, Section};
 use crate::smart;
 
@@ -23,6 +23,10 @@ pub enum Admin {
     /// Still running, with what the helper sent so far (the Storage section's view of Running:
     /// the disks not in it yet are "running", not "ended early").
     Partial(Vec<DiskRaw>),
+    /// The command line's view (companion.rs; the window never builds it): there is no admin
+    /// check to run there, so a disk that needs it says so as a fact, with no button's name, and
+    /// the "Admin check" group is left out (the JSON's `disk_health` carries it as data).
+    NotAvailable,
 }
 
 const GB: u64 = 1_000_000_000;
@@ -122,6 +126,7 @@ fn unknown(say: Txt) -> Health {
 fn admin_pending(model: &Txt, admin: &Admin) -> Txt {
     match admin {
         Admin::NotRun => tf("{0}: health needs the admin check (Check disk health).", vec![model.clone()]),
+        Admin::NotAvailable => tf("{0}: health needs the administrator check.", vec![model.clone()]),
         Admin::Running | Admin::Partial(_) => tf("{0}: health: the admin check is running.", vec![model.clone()]),
         Admin::Declined => tf("{0}: health not checked: administrator rights were declined.", vec![model.clone()]),
         Admin::Failed(e) => tf("{0}: health not checked: the admin check failed ({1}).", vec![model.clone(), raw(e.clone())]),
@@ -284,7 +289,7 @@ pub fn eval(r: &StorageRead, admin: &Admin) -> Section {
             Ok(x) => {
                 g.add(t("Bus"), raw(bus_name(x.bus)));
                 if !x.serial.is_empty() {
-                    g.mono(t("Serial number"), raw(x.serial.clone()));
+                    g.mono(t("Serial number"), private(Personal::Serial, raw(x.serial.clone())));
                 }
                 if !x.revision.is_empty() {
                     g.mono(t("Firmware"), raw(x.revision.clone()));
@@ -360,10 +365,11 @@ pub fn eval(r: &StorageRead, admin: &Admin) -> Section {
         }
     }
     s.groups.push(vg);
-    if disks.iter().any(needs_admin) {
+    // The command line has no admin check, so no row about one (NotAvailable).
+    if disks.iter().any(needs_admin) && *admin != Admin::NotAvailable {
         let mut ag = Group::new(t("Admin check"));
         ag.add(t("Disk health (admin)"), match admin {
-            Admin::NotRun => t("not run: press Check disk health"),
+            Admin::NotRun | Admin::NotAvailable => t("not run: press Check disk health"),
             Admin::Running | Admin::Partial(_) => t("running"),
             Admin::Declined => t("not done: administrator rights were declined"),
             Admin::Failed(e) => tf("failed: {0}", vec![raw(e.clone())]),

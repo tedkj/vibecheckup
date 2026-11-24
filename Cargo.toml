@@ -17,6 +17,12 @@ doctest = false
 name = "vibecheckup"
 path = "src/main.rs"
 
+# VibeCheckup-cli.exe, the command line for scripts and AI agents: a console program beside the
+# window's exe, that only reads (src/companion.rs). tests/pe.rs checks it is the one other bin.
+[[bin]]
+name = "vibecheckup-cli"
+path = "src/bin/vibecheckup-cli.rs"
+
 [features]
 # Startup hooks for measurements and live checks (VIBECHECKUP_DEV_*). Never in a shipped build.
 dev-hooks = []
@@ -72,6 +78,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Time",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    # The command line's shared files (src/cli_core.rs, src/cli_guard.rs): this logon session's
+    # connections, read from Windows' local table (NetUseEnum, no packet), and files made and
+    # moved inside a folder held open, by the folder's handle (NtCreateFile with a root
+    # directory).
+    "Win32_NetworkManagement_NetManagement",
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
 ] }
 
 [build-dependencies]
