@@ -235,7 +235,7 @@ fn windows(id: &str, dv: &str, build: u32, ubr: u32, last_update_days: i64) -> W
             oldest: Some(NOW - 200 * 86_400),
             partial: None,
         },
-        startup: StartupRead { entries: (0..6).map(|i| (Place::UserRun, format!("App{i}"))).collect(), approved: vec![], unreadable: 0 },
+        startup: StartupRead { entries: (0..6).map(|i| (Place::UserRun, format!("App{i}"))).collect(), approved: vec![], unreadable: 0, refused: vec![] },
     }
 }
 
@@ -276,7 +276,7 @@ pub fn desktop() -> Script {
             bitlocker: Ok(Some(vec![VolumeLock { root: "C:\\".into(), value: Ok(Some(1)) }])),
             backup: BackupRead {
                 onedrive: Ok(vec![OneDrive { account: "Personal".into(), email: "ola@example.no".into(), folder: "C:\\Users\\Ola\\OneDrive".into(), desktop: true, documents: true, pictures: true }]),
-                file_history: FileHistory { configured: false, unknown: false, target: None, service_running: Some(false) },
+                file_history: FileHistory { configured: false, unknown: false, target: None, service_running: Some(false), refused: None },
                 windows7: Ok(false),
             },
             antivirus: Antivirus::Good,
@@ -333,7 +333,7 @@ pub fn laptop() -> Script {
     };
     s.protection = ProtectionRead {
         bitlocker: Ok(Some(vec![VolumeLock { root: "C:\\".into(), value: Ok(Some(2)) }])),
-        backup: BackupRead { onedrive: Ok(vec![]), file_history: FileHistory { configured: false, unknown: false, target: None, service_running: Some(false) }, windows7: Ok(false) },
+        backup: BackupRead { onedrive: Ok(vec![]), file_history: FileHistory { configured: false, unknown: false, target: None, service_running: Some(false), refused: None }, windows7: Ok(false) },
         antivirus: Antivirus::Good,
     };
     s.win11 = Win11Read { tpm: Ok(Some(2)), secure_boot: Ok(Some(false)), firmware: Some(2), sse42: Some(true), popcnt: Some(true) };

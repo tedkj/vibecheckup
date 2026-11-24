@@ -13,11 +13,22 @@ pub struct Paths {
 pub const APP_ID: &str = "com.tedkj.vibecheckup";
 
 pub fn paths() -> Paths {
+    paths_by(&known_folder)
+}
+
+/// `paths` for the command line: the known folders fetched without Windows checking that they
+/// are there (`known_folder_unverified`), so a profile redirected to a share is never contacted
+/// to find its name; the text is judged afterwards, as every path the command line uses is.
+pub fn paths_unverified() -> Paths {
+    paths_by(&known_folder_unverified)
+}
+
+fn paths_by(fetch: &dyn Fn(&windows_sys::core::GUID) -> Option<PathBuf>) -> Paths {
     use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_default();
     Paths {
-        config: known_folder(&FOLDERID_RoamingAppData).unwrap_or_else(|| env("APPDATA")).join(APP_ID),
-        local_data: known_folder(&FOLDERID_LocalAppData).unwrap_or_else(|| env("LOCALAPPDATA")).join(APP_ID),
+        config: fetch(&FOLDERID_RoamingAppData).unwrap_or_else(|| env("APPDATA")).join(APP_ID),
+        local_data: fetch(&FOLDERID_LocalAppData).unwrap_or_else(|| env("LOCALAPPDATA")).join(APP_ID),
     }
 }
 
@@ -30,12 +41,38 @@ pub fn wide_path(p: &Path) -> Vec<u16> {
     p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// KF_FLAG_DONT_VERIFY: the folder's path as this user's settings name it, without Windows first
+/// checking that it is there. That check OPENS the folder: one redirected to `\\host\share`
+/// (HKCU `User Shell Folders`, no administrator needed) is contacted with the person's sign-in
+/// before anything has judged its text. KF_FLAG_DEFAULT_PATH is not used: it would hide a
+/// redirected folder behind the default one instead of letting the path rule refuse it (and give
+/// the command line other own folders than the window's); KF_FLAG_NO_ALIAS is not needed: it
+/// changes which name an aliased folder gets, not whether anything is opened.
+pub const KF_FLAG_DONT_VERIFY: u32 = 0x4000;
+
+/// A known folder, as the window has always fetched it (verified: Windows checks it is there).
 pub fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+    known_folder_with(id, 0)
+}
+
+/// A known folder for the command line: its path only, nothing opened (`KF_FLAG_DONT_VERIFY`);
+/// the caller judges the text (the path rule, the guard's walk) before anything opens it.
+pub fn known_folder_unverified(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+    known_folder_with(id, KF_FLAG_DONT_VERIFY)
+}
+
+/// The window's fetch (`judged` false) or the command line's (`judged` true).
+pub fn known_folder_as(id: &windows_sys::core::GUID, judged: bool) -> Option<PathBuf> {
+    if judged { known_folder_unverified(id) } else { known_folder(id) }
+}
+
+/// The one call of `SHGetKnownFolderPath` in VibeCheckup's own code, with these flags.
+fn known_folder_with(id: &windows_sys::core::GUID, flags: u32) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     unsafe {
         let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
-        let ok = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) == 0;
+        let ok = SHGetKnownFolderPath(id, flags as _, std::ptr::null_mut(), &mut p) == 0;
         let out = if ok && !p.is_null() {
             let len = (0..).take_while(|&i| *p.add(i) != 0).count();
             Some(path_from_wide(std::slice::from_raw_parts(p, len)))

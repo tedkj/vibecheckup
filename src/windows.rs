@@ -33,6 +33,13 @@ pub struct WindowsRead {
 
 #[cfg(windows)]
 pub fn read() -> WindowsRead {
+    read_with(false)
+}
+
+/// `read`, for the window (`judged` false) or for the command line (`judged` true: the startup
+/// folders are judged by the path guard before they are listed, `hints::read_with`).
+#[cfg(windows)]
+pub fn read_with(judged: bool) -> WindowsRead {
     use crate::win::{reg_key_exists, reg_raw, reg_str, reg_u32};
     use crate::win::Root::Lm as LM;
     let cv = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
@@ -52,7 +59,7 @@ pub fn read() -> WindowsRead {
         reboot_pending: reg_key_exists(LM, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending"),
         rename_ops,
         updates: crate::updates::read(),
-        startup: crate::hints::read(),
+        startup: crate::hints::read_with(judged),
     }
 }
 
@@ -159,6 +166,16 @@ pub fn eval(r: &WindowsRead, today: Ymd, now: i64, local: &dyn Fn(i64) -> Stamp)
     s.groups.push(ug);
     if startup > crate::hints::MANY {
         s.find(Finding::new(Level::Info, tf("Many programs start with Windows ({0}). VibeBoot lists them.", vec![int(startup as u32)])).fix(Fix::FewerStartup));
+    }
+    // The command line's route only (the window's read never fills `refused`): a startup folder
+    // the path guard refused was not looked at, said with the guard's word.
+    for (p, word) in &r.startup.refused {
+        let say = if *p == crate::hints::Place::CommonFolder {
+            "The startup folder for all users was not looked at ({0}), so the programs in it are not counted."
+        } else {
+            "Your startup folder was not looked at ({0}), so the programs in it are not counted."
+        };
+        s.find(Finding::new(Level::Info, tf(say, vec![raw(*word)])));
     }
     // The plain line when all is well: the name and its support date.
     if support.level == Level::Ok {

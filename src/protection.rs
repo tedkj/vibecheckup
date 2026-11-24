@@ -24,7 +24,18 @@ pub struct ProtectionRead {
 
 #[cfg(windows)]
 pub fn read() -> ProtectionRead {
-    ProtectionRead { bitlocker: crate::bitlocker::read(), backup: crate::backup::read(), antivirus: antivirus() }
+    read_with(false)
+}
+
+/// `read`, for the window (`judged` false) or for the command line (`judged` true: File History's
+/// Config1.xml is judged by the path guard and read through its capped reader, `backup::read_with`;
+/// BitLocker through the shell only with the local app data folder on this PC).
+#[cfg(windows)]
+pub fn read_with(judged: bool) -> ProtectionRead {
+    // The command line asks the shell for BitLocker only when the local app data folder (where
+    // the shell keeps, and makes, its caches) is a folder on this PC (`bitlocker::read_judged`).
+    let bitlocker = if judged { crate::bitlocker::read_judged() } else { crate::bitlocker::read() };
+    ProtectionRead { bitlocker, backup: crate::backup::read_with(judged), antivirus: antivirus() }
 }
 
 #[cfg(windows)]
@@ -143,7 +154,10 @@ pub fn eval(r: &ProtectionRead) -> Section {
         }
     }
     let fh = &r.backup.file_history;
-    g.add(t("File History"), if fh.unknown {
+    g.add(t("File History"), if let Some(word) = fh.refused {
+        // The command line's route only: Config1.xml was not read (the guard's word).
+        tf("not read ({0})", vec![raw(word)])
+    } else if fh.unknown {
         t("unknown")
     } else if fh.configured {
         match &fh.target {

@@ -92,11 +92,19 @@ pub fn place() -> Place {
 /// The place for an exe at `exe` (its final path).
 #[cfg(windows)]
 pub fn place_of(exe: &Path) -> Place {
-    let Some(dir) = exe.parent() else { return Place::installed() };
+    place_of_with(exe, crate::host::paths)
+}
+
+/// `place_of` with the profile's folders fetched by `profile` when the app is not portable (the
+/// window: `host::paths`; the command line: `host::paths_unverified`, which opens nothing).
+#[cfg(windows)]
+pub fn place_of_with(exe: &Path, profile: fn() -> Paths) -> Place {
+    let installed = || Place { portable: None, read_only: false, paths: profile(), data_dir: None };
+    let Some(dir) = exe.parent() else { return installed() };
     let (drive_type, bus, read_only) = volume_facts(dir);
     match decide(has_marker(dir), drive_type, bus) {
         Some(why) => Place::portable(dir, why, read_only),
-        None => Place::installed(),
+        None => installed(),
     }
 }
 

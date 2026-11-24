@@ -20,6 +20,10 @@ pub struct StartupRead {
     pub approved: Vec<(Place, String, u8)>,
     /// A place that could not be read (counted as unknown, never as none).
     pub unreadable: u32,
+    /// The command line's route only (`read_with(true)`): a startup folder that was not looked at
+    /// because the path guard refused it (a share, a symbolic link, a junction onto anything but
+    /// a local drive, an odd name), with the guard's word. The window's route never fills it.
+    pub refused: Vec<(Place, &'static str)>,
 }
 
 /// The entries that start, the disabled ones left out.
@@ -35,6 +39,13 @@ pub const MANY: usize = 15;
 
 #[cfg(windows)]
 pub fn read() -> StartupRead {
+    read_with(false)
+}
+
+/// `read`, for the window (`judged` false: as it always was) or for the command line (`judged`
+/// true: each startup folder judged by the path guard before it is listed, `judged_names`).
+#[cfg(windows)]
+pub fn read_with(judged: bool) -> StartupRead {
     use crate::win::{Root, reg_values};
     use crate::win::Root::{Cu as HKEY_CURRENT_USER, Lm as HKEY_LOCAL_MACHINE};
     use windows_sys::Win32::UI::Shell::{FOLDERID_CommonStartup, FOLDERID_Startup};
@@ -52,21 +63,13 @@ pub fn read() -> StartupRead {
             Err(_) => r.unreadable += 1,
         }
     }
-    for (p, id) in [(Place::UserFolder, &FOLDERID_Startup), (Place::CommonFolder, &FOLDERID_CommonStartup)] {
-        if let Some(dir) = crate::host::known_folder(id) {
-            match std::fs::read_dir(&dir) {
-                Ok(it) => {
-                    for e in it.flatten().take(500) {
-                        let n = e.file_name().to_string_lossy().into_owned();
-                        if !n.eq_ignore_ascii_case("desktop.ini") {
-                            r.entries.push((p, n));
-                        }
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => r.unreadable += 1,
-            }
-        }
+    // The command line's fetch opens nothing (KF_FLAG_DONT_VERIFY): a Startup folder redirected to
+    // a share is judged by its text, never contacted to find its name.
+    let folders = startup_folders(&|id| crate::host::known_folder_as(id, judged), &FOLDERID_Startup, &FOLDERID_CommonStartup);
+    if judged {
+        list_judged(&mut r, folders);
+    } else {
+        list_folders(&mut r, folders);
     }
     let lists: [(Place, Root, &str); 5] = [
         (Place::UserRun, HKEY_CURRENT_USER, "Run"),
@@ -81,4 +84,144 @@ pub fn read() -> StartupRead {
         }
     }
     r
+}
+
+/// The two startup folders' paths, fetched by `fetch` (the seam the tests fill).
+fn startup_folders(fetch: &dyn Fn(&windows_sys::core::GUID) -> Option<std::path::PathBuf>, user: &windows_sys::core::GUID, common: &windows_sys::core::GUID) -> [(Place, Option<std::path::PathBuf>); 2] {
+    [(Place::UserFolder, fetch(user)), (Place::CommonFolder, fetch(common))]
+}
+
+/// The window's listing of the startup folders (as it always was: by name, whatever they are).
+fn list_folders(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf>); 2]) {
+    for (p, dir) in folders {
+        if let Some(dir) = dir {
+            match std::fs::read_dir(&dir) {
+                Ok(it) => {
+                    for e in it.flatten().take(500) {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        if !n.eq_ignore_ascii_case("desktop.ini") {
+                            r.entries.push((p, n));
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => r.unreadable += 1,
+            }
+        }
+    }
+}
+
+/// The command line's listing of the startup folders (`judged_names`): one the guard refuses is
+/// not looked at at all; it is counted unreadable and named in `refused` with the guard's word.
+fn list_judged(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf>); 2]) {
+    for (p, dir) in folders {
+        if let Some(dir) = dir {
+            match judged_names(&dir, 500) {
+                Ok(Some(names)) => r.entries.extend(names.into_iter().filter(|n| !n.eq_ignore_ascii_case("desktop.ini")).map(|n| (p, n))),
+                Ok(None) => {}
+                Err(word) => {
+                    r.unreadable += 1;
+                    r.refused.push((p, word));
+                }
+            }
+        }
+    }
+}
+
+/// No server at all, for the command line's judged reads (the startup folders here, File
+/// History's Config1.xml, its own folders and the technician line): a path on a share is refused
+/// by its text, before anything is opened or contacted (a drive letter mapped to a share passes
+/// the text and is refused by the guard's walk, which asks Windows' drive table, never the share).
+pub struct NoServers;
+
+impl crate::cli_guard::Places for NoServers {
+    fn remembered(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn connected(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The names in a startup folder, for the command line: the path judged by the path rule with no
+/// server known (a share is refused by its text, never contacted), then walked from its drive down
+/// by the guard (`walk`, nothing followed: a junction onto a folder of a local drive is judged and
+/// read at its target; a symbolic link, a junction onto a share or anything else, an odd name, a
+/// cloud placeholder or Windows' own error is refused), listed through the folder's handle (at
+/// most `cap` names: nothing in it is opened) and let go at once. Ok(None): it is not there. Err:
+/// the guard's word, and nothing was listed.
+pub fn judged_names(dir: &std::path::Path, cap: usize) -> Result<Option<Vec<String>>, &'static str> {
+    use crate::cli_guard as guard;
+    let c = guard::check_path(dir, std::path::Path::new(""), &NoServers).map_err(|r| r.word())?;
+    let mut walked = match guard::walk(&c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }) {
+        Ok(w) => w,
+        Err(guard::WalkRefusal::Missing { .. }) => return Ok(None),
+        Err(r) => return Err(r.word()),
+    };
+    let listing = match walked.folder() {
+        Some(held) if walked.is_folder() => guard::list_at(held, cap).map_err(|e| e.word()),
+        _ => Err("not_a_folder"),
+    };
+    walked.release();
+    Ok(Some(listing?.entries.into_iter().map(|e| e.name.to_string_lossy().into_owned()).collect()))
+}
+
+/// Whether a folder of the app's own (or a Startup folder) is on this PC: its text passes the path
+/// rule with no server known, and the guard's walk judges every step local (junctions judged by
+/// their target: a drive letter mapped to a share, a junction onto a share, a symbolic link to
+/// anywhere, an odd name, a placeholder or Windows' own error all count as NOT on this PC: told
+/// from Windows' drive table and the links' own data, never by opening a share). A folder that is
+/// not there counts as on this PC (its text still protects it).
+pub fn on_this_pc(p: &std::path::Path) -> bool {
+    use crate::cli_guard::{self as guard, WalkRefusal as W};
+    let Ok(c) = guard::check_path(p, std::path::Path::new(""), &NoServers) else { return false };
+    matches!(guard::walk(&c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }), Ok(_) | Err(W::Missing { .. }))
+}
+
+/// Whether `p` is a FOLDER that is there on this PC (`on_this_pc`, and it exists): the shell's
+/// own caches go under the local app data folder, and Windows makes that folder tree when it is
+/// missing, so a call that writes there is made only when this holds (`bitlocker::read_judged`).
+pub fn folder_on_this_pc(p: &std::path::Path) -> bool {
+    use crate::cli_guard as guard;
+    let Ok(c) = guard::check_path(p, std::path::Path::new(""), &NoServers) else { return false };
+    guard::walk(&c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }).is_ok_and(|w| w.is_folder())
+}
+
+/// Why a judged read (`judged_read`) read nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotRead {
+    /// The path guard refused it (its word): a share, a symbolic link, a junction onto anything
+    /// but a folder of a local drive, an odd name, a folder or device where the file should be.
+    Refused(&'static str),
+    /// Windows' own error, or larger than the cap.
+    Unread,
+}
+
+/// A file read whole for the command line, by the same rule as a startup folder: the path judged
+/// by the path rule with no server known, its FOLDER walked from the drive down by the guard
+/// (`walk`, junctions judged: nothing followed, a mapped drive or a junction onto a share refused
+/// before anything there is opened), the file opened as itself through that folder's handle and
+/// read capped (`read_capped_at`: a link at the file is refused), the folder let go at once.
+/// Ok(None): the file or a folder on its way is not there.
+pub fn judged_read(path: &std::path::Path, cap: u64) -> Result<Option<Vec<u8>>, NotRead> {
+    use crate::cli_guard::{self as guard, ReadRefusal as R, WalkRefusal as W};
+    let c = guard::check_path(path, std::path::Path::new(""), &NoServers).map_err(|r| NotRead::Refused(r.word()))?;
+    let (Some(folder), Some(name)) = (c.parent(), c.as_path().file_name()) else { return Err(NotRead::Refused("not_a_path")) };
+    let mut walked = match guard::walk(&folder, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }) {
+        Ok(w) => w,
+        Err(W::Missing { .. }) => return Ok(None),
+        Err(W::Os(_) | W::Changed) => return Err(NotRead::Unread),
+        Err(r) => return Err(NotRead::Refused(r.word())),
+    };
+    let read = match walked.folder() {
+        Some(held) if walked.is_folder() => guard::read_capped_at(held, name, cap),
+        _ => return Err(NotRead::Refused("not_a_folder")),
+    };
+    walked.release();
+    match read {
+        Ok(b) => Ok(Some(b)),
+        Err(R::Missing) => Ok(None),
+        Err(R::TooBig | R::Io(_)) => Err(NotRead::Unread),
+        Err(e @ (R::Link | R::NotAFile | R::Device | R::Elsewhere)) => Err(NotRead::Refused(e.word())),
+    }
 }

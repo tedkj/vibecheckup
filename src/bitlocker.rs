@@ -70,6 +70,29 @@ pub fn fixed_roots() -> Vec<String> {
         .collect()
 }
 
+/// Why the command line did not ask the shell (`read_judged`): this user's local app data folder
+/// is not a folder on this PC.
+pub const PROFILE_OFF_PC: &str = "profile_off_pc";
+
+/// `read` for the command line. The shell's property store (`SHGetPropertyStoreFromParsingName`)
+/// keeps a cache under this user's local app data folder and MAKES that folder tree
+/// (`<LocalAppData>\Microsoft\Windows\Caches`, seen by running it with the profile redirected):
+/// with that folder redirected to a share, Windows itself would contact the share. So the shell is
+/// asked only when the local app data folder, fetched without Windows checking it
+/// (`host::known_folder_unverified`), is a folder there on this PC (`hints::folder_on_this_pc`);
+/// otherwise BitLocker is not read: Err(`PROFILE_OFF_PC`), said as "could not be read
+/// (profile_off_pc)". There is no other way to read the same fact without administrator rights
+/// (Win32_EncryptableVolume needs them; VibeKey reads this same shell property).
+#[cfg(windows)]
+pub fn read_judged() -> Result<Option<Vec<VolumeLock>>, String> {
+    if shell_allowed(&crate::host::known_folder_unverified) { read() } else { Err(PROFILE_OFF_PC.to_string()) }
+}
+
+/// Whether the shell may be asked: the local app data folder `fetch` names is a folder on this PC.
+pub fn shell_allowed(fetch: &dyn Fn(&windows_sys::core::GUID) -> Option<std::path::PathBuf>) -> bool {
+    fetch(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData).is_some_and(|p| crate::hints::folder_on_this_pc(&p))
+}
+
 /// Every fixed volume's value; Ok(None) when Windows does not know the property at all (this
 /// Windows has no BitLocker: "this Windows cannot encrypt", as VibeKey says). COM is started on
 /// this (worker) thread for the call.

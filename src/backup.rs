@@ -26,6 +26,11 @@ pub struct FileHistory {
     pub target: Option<String>,
     /// The fhsvc service: Some(running).
     pub service_running: Option<bool>,
+    /// The command line's route only (`file_history_judged`): Config1.xml was not read because
+    /// the path guard refused it (a link at it, a share or a directory link elsewhere on its way,
+    /// a folder or device in its place), with the guard's word; `unknown` is then true. The
+    /// window's route never fills it.
+    pub refused: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,19 +99,56 @@ pub fn file_history_at(path: Option<&Path>) -> FileHistory {
     if b.len() as u64 > FH_CONFIG_MAX {
         return unknown;
     }
-    // Config1.xml is UTF-16 with a byte-order mark, or UTF-8.
-    let s = if b.starts_with(&[0xFF, 0xFE]) { String::from_utf16_lossy(&b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8_lossy(&b).into_owned() };
+    configured_by(&b)
+}
+
+/// Set up, with the target Config1.xml's bytes name (UTF-16 with a byte-order mark, or UTF-8).
+fn configured_by(b: &[u8]) -> FileHistory {
+    let s = if b.starts_with(&[0xFF, 0xFE]) { String::from_utf16_lossy(&b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8_lossy(b).into_owned() };
     FileHistory { configured: true, target: fh_target(&s), ..FileHistory::default() }
+}
+
+/// `file_history_at` for the command line, by the startup folders' rule (`hints::judged_read`):
+/// the path (a known folder and fixed names, but the known folder is the profile's setting)
+/// judged by the path rule with no server known, its folder walked from the drive down by the
+/// guard (junctions judged by their target, nothing followed: a mapped drive, a share, a symbolic
+/// link or a junction onto anything but a local drive's folder is refused before anything there
+/// is opened), the file opened as itself through that folder (a link at it refused) and read
+/// capped. Missing (the file or its folder) is not set up; Windows' own error and a file over
+/// FH_CONFIG_MAX are unknown; a refusal is unknown and `refused` says the guard's word; no path
+/// at all is unknown.
+pub fn file_history_judged(path: Option<&Path>) -> FileHistory {
+    use crate::hints::NotRead;
+    let unknown = FileHistory { unknown: true, ..FileHistory::default() };
+    let Some(path) = path else {
+        return unknown;
+    };
+    match crate::hints::judged_read(path, FH_CONFIG_MAX) {
+        Ok(Some(b)) => configured_by(&b),
+        Ok(None) => FileHistory::default(),
+        Err(NotRead::Unread) => unknown,
+        Err(NotRead::Refused(word)) => FileHistory { unknown: true, refused: Some(word), ..FileHistory::default() },
+    }
 }
 
 #[cfg(windows)]
 pub fn read() -> BackupRead {
+    read_with(false)
+}
+
+/// `read`, for the window (`judged` false: Config1.xml read by name, as it always was) or for the
+/// command line (`judged` true: `file_history_judged`).
+#[cfg(windows)]
+pub fn read_with(judged: bool) -> BackupRead {
     use crate::win::{reg_key_exists, reg_str, reg_subkeys};
     use crate::win::Root::{Cu as HKEY_CURRENT_USER, Lm as HKEY_LOCAL_MACHINE};
     use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Pictures};
     let accounts = r"Software\Microsoft\OneDrive\Accounts";
     let onedrive = reg_subkeys(HKEY_CURRENT_USER, accounts, 16).map(|keys| {
-        let (desk, docs, pics) = (crate::host::known_folder(&FOLDERID_Desktop), crate::host::known_folder(&FOLDERID_Documents), crate::host::known_folder(&FOLDERID_Pictures));
+        // Compared as text only; the command line's fetch opens nothing (a Documents folder on a
+        // NAS is never contacted to find its name).
+        let fetch = |id: &windows_sys::core::GUID| crate::host::known_folder_as(id, judged);
+        let (desk, docs, pics) = (fetch(&FOLDERID_Desktop), fetch(&FOLDERID_Documents), fetch(&FOLDERID_Pictures));
         keys.into_iter()
             .filter_map(|k| {
                 let key = format!(r"{accounts}\{k}");
@@ -118,8 +160,9 @@ pub fn read() -> BackupRead {
             })
             .collect()
     });
-    let cfg = crate::host::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData).map(|d| d.join(r"Microsoft\Windows\FileHistory\Configuration\Config1.xml"));
-    let file_history = FileHistory { service_running: service_running("fhsvc"), ..file_history_at(cfg.as_deref()) };
+    let cfg = crate::host::known_folder_as(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData, judged).map(|d| d.join(r"Microsoft\Windows\FileHistory\Configuration\Config1.xml"));
+    let fh = if judged { file_history_judged(cfg.as_deref()) } else { file_history_at(cfg.as_deref()) };
+    let file_history = FileHistory { service_running: service_running("fhsvc"), ..fh };
     BackupRead { onedrive, file_history, windows7: reg_key_exists(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsBackup\ScheduleParams") }
 }
 
