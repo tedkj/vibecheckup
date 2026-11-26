@@ -1,7 +1,7 @@
 // VibeCheckup-cli.exe: VibeCheckup's command line for scripts and AI agents (src/companion.rs). A
 // console program beside the window's exe, so every shell waits for it and reads its stdout; it
-// never makes a window, and it only reads (the disk health that needs administrator rights stays
-// in the window).
+// never makes a window, and it only reads (the disk health that needs administrator rights only in
+// a shell already elevated; it never asks for the rights).
 
 fn main() {
     // DLL hardening, first of all, as in the window's exe (VibeLink LINK-1): every DLL loaded from

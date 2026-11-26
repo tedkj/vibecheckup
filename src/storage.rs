@@ -39,7 +39,9 @@ struct Health {
     fields: Vec<(Txt, Txt)>,
 }
 
-fn same_path(a: &[u16], b: &[u16]) -> bool {
+/// Two device paths are one (ASCII case-blind), as the window matches the admin job's disks to
+/// its own (also the command line's `disk_health`).
+pub(crate) fn same_path(a: &[u16], b: &[u16]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x < 128 && *y < 128 && (*x as u8).eq_ignore_ascii_case(&(*y as u8))) || x == y)
 }
 

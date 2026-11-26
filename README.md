@@ -63,12 +63,15 @@ there (unless `--overwrite`). A refusal carries a word in `error.state` (`exists
 |---|---|
 | `help` | Every command, option, default, example and result field |
 | `version` | The app, its version, the contract version (2) and `elevated` |
-| `check [--section <name>]... [--private] [--html <file.html> [--customer <name>]] [--limit N]` | Looks the PC over as the window does: each section's verdict, its findings in plain words and every detail, the overall line, what VibeCheckup suggests (by id), and which disks only the window's Check disk health could read; with `--html` also the window's report page |
+| `check [--section <name>]... [--private] [--html <file.html> [--customer <name>]] [--text <file.txt>] [--limit N]` | Looks the PC over as the window does: each section's verdict, its findings in plain words and every detail, the overall line, what VibeCheckup suggests (by id), and the disk health; with `--html` also the window's report page, with `--text` the window's Copy report text |
 
 It only reads and never asks for administrator rights. The check contacts no other machine;
-`--out` and `--html` may name a mapped network drive. **Check disk health**
-stays in the window: the command line says per disk whether that admin check could read its
-health (`needs_admin_check`), and that is no error. A check waits at most 60 seconds: a part of
+`--out`, `--html` and `--text` may name a mapped network drive. **Check disk health** (the SMART
+health of SATA and USB disks, which needs administrator rights): in a shell you already started
+as administrator, the command line reads it too, the way the window's check does (each disk opened
+for the same read-only health questions; nothing on a disk changes), and says `admin_check: ran`.
+In an ordinary shell it says per disk whether that check could read its health
+(`needs_admin_check`), and that is no error; it never asks for the rights. A check waits at most 60 seconds: a part of
 the PC that has not answered by then is `unknown` with `timed_out`, and the answer is `partial`
 (`ok` false, exit 1, the rest complete); a read stuck inside a driver cannot be ended, so the
 answer is printed but the process may not exit until Windows lets it go. The serial numbers, the SMBIOS UUID and the OneDrive

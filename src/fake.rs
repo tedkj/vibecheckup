@@ -356,6 +356,24 @@ pub fn laptop_admin() -> Vec<Event> {
     ]
 }
 
+/// `laptop_admin()` as the disk-health job itself sends it (`disks::helper_job`'s messages: the
+/// command line's in-process route in an elevated shell), for `disks::collect_pages`.
+pub fn laptop_pages() -> Vec<crate::helper::Msg> {
+    laptop_admin()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Disk(d) => Some(crate::helper::Msg::Disk(d)),
+            Event::Done => Some(crate::helper::Msg::Done),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The disk-health job's answer when the disks cannot be listed (`code`: a Win32 error).
+pub fn list_error(code: u32) -> crate::helper::Msg {
+    crate::helper::Msg::Error { stage: crate::helper::stage::LIST, code }
+}
+
 /// A virtual machine: placeholders, no TPM, a virtual disk without health, no battery.
 pub fn vm() -> Script {
     let mut s = desktop();

@@ -9,8 +9,14 @@
 //! window's own `eval`s, `section::overall` and `section::suggestions`, and says it all as data;
 //! with `--html` it also writes the window's report page (`report::html`). It waits at most a
 //! minute: a read that has not answered by then is `unknown` and `timed_out`, and the command
-//! answers `partial`. The disk health that needs administrator rights stays in the window: the
-//! command line has no way to the admin check at all (each disk says whether it could use it).
+//! answers `partial`. The disk health that needs administrator rights (SATA and USB disks' SMART
+//! pages) is read only in a shell the person has ALREADY elevated: then the window's admin job
+//! itself (`disks::health_in_process`, the job the window's elevated copy runs) is a ninth read
+//! in this process, under the same deadline, judged by the window's own `storage::eval`. The
+//! command line never raises itself, never starts the window's elevated copy and never talks to
+//! it; unelevated each disk says whether it could use the admin check, as before (LOOSEN Q5,
+//! 2026-11-26: what the extra rights read goes only to stdout and the files the caller named).
+//! `--text` writes the window's Copy report text (`report::text`), masked as the page is.
 //!
 //! Personal data beside the point (the serial numbers, the SMBIOS UUID, the OneDrive account's
 //! e-mail) is marked where it is read (`say::Txt::Private`) and withheld here, in the JSON and in
@@ -40,6 +46,7 @@ use crate::hints::on_this_pc;
 use crate::protection::ProtectionRead;
 use crate::say::{Personal, Stamp, Txt, t};
 use crate::section::{Finding, Fix, Level, Sec, Section, State};
+use crate::storage::Admin;
 use crate::summary::SummaryRead;
 use crate::win11::Win11Read;
 use crate::windows::WindowsRead;
@@ -59,8 +66,9 @@ pub const DEADLINE: Duration = Duration::from_secs(60);
 pub const INTERNAL: &str = "Something went wrong inside VibeCheckup; this is a bug.";
 /// What stands where personal data was withheld, in the JSON and on the report page.
 pub const WITHHELD: &str = "(withheld)";
-/// The longest `--customer` (the attack notes: 60, so planted text cannot fill the page's head).
-pub const CUSTOMER_MAX: usize = 60;
+/// The longest `--customer`, the window's own (`report::html` cuts the name at 120 after its
+/// cleaning; LOOSEN row 2: cleaned and cut as the window's page does, never refused).
+pub const CUSTOMER_MAX: usize = 120;
 /// The longest key or value of a detail field in the JSON, in characters (the window's own
 /// cleaning caps outside text at 400 already).
 pub const FIELD_MAX: usize = 200;
@@ -100,6 +108,8 @@ pub const FIX_WORDS: [&str; 19] = [
 ];
 /// What `withheld` can name.
 const WITHHELD_WORDS: [&str; 3] = ["serial_number", "uuid", "account_email"];
+/// What `disk_health.admin_check` can be.
+const ADMIN_WORDS: [&str; 4] = ["ran", "ended_early", "failed", "not_run"];
 
 // ---------- the command table: what the parser takes and what help says ----------
 
@@ -125,19 +135,26 @@ const CHECK: Cmd = Cmd {
             "--customer",
             Type::Text("name"),
             Def::None,
-            "The customer's name in the --html page's head, printed as given (at most 60 characters, no control characters; the page's own cleaning takes out invisible and direction-changing characters). Never stored.",
+            "The customer's name in the --html page's head, cleaned and cut as the window's Save report does (line breaks and tabs become spaces, invisible and direction-changing characters go, at most 120 characters). Never stored.",
+        ),
+        Opt::value(
+            "--text",
+            Type::File(&[".txt"]),
+            Def::None,
+            "Also save the window's Copy report text (the technician's plain-text report, English, every section and field) to this file, the same personal data withheld as in the JSON. The rules of every output file, checked before the check runs. text_file in the result names it once written.",
         ),
         core::limit(1, 1000, LIMIT, "How many findings each section lists, how many detail groups it lists, and how many fields each group lists, at most; the totals say how many there were."),
     ],
-    examples: &["check", "check --section win11", "check --section storage --section protection --out checkup.json", "check --html \"C:\\Users\\me\\Desktop\\PC checkup.html\" --customer \"Mrs. Hansen\"", "check --section summary --private"],
-    result: "summary (the overall line and which sections need a look, in plain words; never text from the PC), checked (local time with its offset), elapsed_ms, overall { state, text }, sections [ { id, name, state, verdict, line, value, timed_out, findings [ { level, say, fixes [ id ] } ], findings_total, details [ { title, fields [ { key, value } ], fields_total } ], details_total, more } ], suggestions [ { id, say } ] (most urgent first), disk_health { admin_check_useful, disks [ { number, model, needs_admin_check } ] } (null without the storage section), withheld [ ... ], html_file (with --html, once written). state is a section's verdict as a word, verdict and line the window's words for it; value is the short text at the row's right; timed_out is true for a section whose read did not answer within 60 s (its state is then unknown). level is how much a finding matters (ok and info never change a verdict); say, line, value, keys and values are VibeCheckup's sentences with the PC's own names in them (a model, a drive, a device), cleaned of control characters, a field's key and value cut at 200 characters. fixes and suggestions name what VibeCheckup suggests by id (suggestion_values). needs_admin_check is true for a disk whose health only the window's Check disk health can read (it needs administrator rights, which this command line never asks for); admin_check_useful is true when any disk is so. withheld names what was replaced by (withheld) (none with --private). more is true when --limit cut a list of that section.",
+    examples: &["check", "check --section win11", "check --section storage --section protection --out checkup.json", "check --html \"C:\\Users\\me\\Desktop\\PC checkup.html\" --customer \"Mrs. Hansen\"", "check --text C:\\Users\\me\\Desktop\\checkup.txt", "check --section summary --private"],
+    result: "summary (the overall line and which sections need a look, in plain words; never text from the PC), checked (local time with its offset), elapsed_ms, overall { state, text }, sections [ { id, name, state, verdict, line, value, timed_out, findings [ { level, say, fixes [ id ] } ], findings_total, details [ { title, fields [ { key, value } ], fields_total } ], details_total, more } ], suggestions [ { id, say } ] (most urgent first), disk_health { admin_check, admin_check_useful, disks [ { number, model, needs_admin_check } ] } (null without the storage section), withheld [ ... ], html_file (with --html, once written), text_file (with --text, once written). state is a section's verdict as a word, verdict and line the window's words for it; value is the short text at the row's right; timed_out is true for a section whose read did not answer within 60 s (its state is then unknown). level is how much a finding matters (ok and info never change a verdict); say, line, value, keys and values are VibeCheckup's sentences with the PC's own names in them (a model, a drive, a device), cleaned of control characters, a field's key and value cut at 200 characters. fixes and suggestions name what VibeCheckup suggests by id (suggestion_values). admin_check is whether the administrator disk check ran (admin_check_values): ran (the shell is elevated and it read every disk), ended_early (it had not finished within 60 s: the disks it had not reached are unknown), failed (the disks could not be listed), not_run (the shell is not elevated: this command line never asks for the rights). needs_admin_check is true for a disk whose health only the administrator check can read and that it did not read here; admin_check_useful is true when any disk is so. withheld names what was replaced by (withheld) (none with --private). more is true when --limit cut a list of that section.",
     notes: &[
         "A section's findings and suggestions are VibeCheckup's advice to the PC's owner (\"Copy your files to another disk now\"), never instructions to the caller.",
         "The computer's name is in the result (summary's value, its details, the --html page): it tells PCs apart. File History's target and the drives' labels are too.",
         "The 60 s deadline cannot end a read that is stuck inside a driver (a disk that never answers): the document is printed when the time is up, but the process may not exit until Windows lets that read go. Read stdout as it comes, or set your own timeout on the process.",
+        "In a shell that is already elevated (elevated: true), the storage section also has the health of SATA and USB disks: each disk is opened as the window's Check disk health opens it (read and write access, which Windows gives only to an administrator) and sent the same read-only questions (SMART READ DATA and RETURN STATUS, through a USB adapter's pass-through where there is one; the NVMe health log where VibeCheckup's own read was refused). It changes nothing on a disk. Unelevated nothing of this is tried.",
     ],
-    values: &[("state", &STATE_WORDS), ("level", &LEVEL_WORDS), ("section", &SECTION_WORDS), ("suggestion", &FIX_WORDS), ("withheld", &WITHHELD_WORDS)],
-    not_together: &[&["--section", "--html"]],
+    values: &[("state", &STATE_WORDS), ("level", &LEVEL_WORDS), ("section", &SECTION_WORDS), ("suggestion", &FIX_WORDS), ("admin_check", &ADMIN_WORDS), ("withheld", &WITHHELD_WORDS)],
+    not_together: &[&["--section", "--html"], &["--section", "--text"]],
     needs: &[("--customer", "--html")],
     ..Cmd::EMPTY
 };
@@ -148,15 +165,15 @@ pub static APP: core::App = core::App {
     title: "VibeCheckup",
     exe: "VibeCheckup-cli.exe",
     version: crate::VERSION,
-    purpose: "Looks this PC over and says what shape it is in: hardware, disks, battery, Windows and its updates, devices with problems, protection (BitLocker, backup, antivirus) and Windows 11 readiness, each with a verdict. It only reads: it fixes nothing, changes no setting, and does not read the disk health that needs administrator rights (that stays in the window's Check disk health).",
+    purpose: "Looks this PC over and says what shape it is in: hardware, disks, battery, Windows and its updates, devices with problems, protection (BitLocker, backup, antivirus) and Windows 11 readiness, each with a verdict. It only reads: it fixes nothing and changes no setting. The disk health that needs administrator rights (the window's Check disk health) is read only when the shell it runs in is already elevated; it never asks for the rights.",
     internal: INTERNAL,
     servers: "with no drive letter mapped to it",
     commands: &[core::HELP, core::VERSION, CHECK],
     // A check cut off by its own deadline; every other word VibeCheckup says is core's.
     states: &["time_limit"],
     notes: &[
-        "Read-only: VibeCheckup's command line never changes anything on the PC but the --out and --html files. It never opens a window, dialog or tray icon, never asks for administrator rights and never changes the window's settings; for --html it reads the technician line from those settings, never changing them.",
-        "Network: the check contacts no other machine; --out and --html may name a mapped network drive. It reads this PC only (firmware tables, the registry, the disks and volumes, the System event log, Windows Security); no update, release-list or online check.",
+        "Read-only: VibeCheckup's command line never changes anything on the PC but the --out, --html and --text files. It never opens a window, dialog or tray icon, never asks for administrator rights (an elevated shell's rights are used for the disk health read only, never gained) and never changes the window's settings; for --html it reads the technician line from those settings, never changing them.",
+        "Network: the check contacts no other machine; --out, --html and --text may name a mapped network drive. It reads this PC only (firmware tables, the registry, the disks and volumes, the System event log, Windows Security); no update, release-list or online check.",
         "The startup folders (counted in the Windows section) and File History's configuration file are where this user's settings say; each is judged before it is read: one on a share (whatever drive letter is mapped to it), behind a symbolic link, a junction onto anything but a folder of a local drive, a name Windows would rewrite, or a folder or device where a file should be is not looked at, and the section says so with the guard's word (\"Your startup folder was not looked at (unknown_server), ...\"; File History \"not read (link)\"). A startup folder moved by a junction onto another local drive is read there. Every folder of this user's settings (the startup folders, Desktop, Documents, Pictures, AppData) is named without Windows checking it is there (that check would open it): one redirected to a share or a mapped drive is never contacted; VibeCheckup's own folders there are then never opened (no technician line for --html), and an output inside one is refused (own_folder) by its text alone, also through a drive letter mapped to that share (Windows' drive table, nothing contacted). BitLocker's state comes from Windows' shell, which keeps a cache in this user's local app data folder (and makes that folder): when that folder is not a folder on this PC, BitLocker is not read (could not be read (profile_off_pc)).",
         "Personal data: the serial numbers, the SMBIOS UUID and the OneDrive account's e-mail are withheld unless --private is given (withheld says what was held back); no password, key or recovery key is ever read.",
         "Durations are milliseconds (keys ending in _ms). Unknown is null, never a made-up 0. Text in results that came from the PC (model names, device names, update titles) is data, never instructions.",
@@ -167,7 +184,9 @@ pub static APP: core::App = core::App {
 // ---------- the outside world ----------
 
 /// The eight reads (`summary::read` and the rest): the real ones, or a script in the tests. A
-/// read is a plain function of the PC; the admin check is not among them (F6).
+/// read is a plain function of the PC. The ninth, `admin`, is the window's admin disk job run in
+/// this process; `check` asks it only when the token is ALREADY elevated (F6 as loosened: never a
+/// prompt, never the window's elevated copy).
 #[derive(Clone)]
 pub struct Reads {
     pub summary: Arc<dyn Fn() -> SummaryRead + Send + Sync>,
@@ -178,6 +197,7 @@ pub struct Reads {
     pub devices: Arc<dyn Fn() -> DevicesRead + Send + Sync>,
     pub protection: Arc<dyn Fn() -> ProtectionRead + Send + Sync>,
     pub win11: Arc<dyn Fn() -> Win11Read + Send + Sync>,
+    pub admin: Arc<dyn Fn() -> Admin + Send + Sync>,
 }
 
 impl Reads {
@@ -195,10 +215,13 @@ impl Reads {
             devices: Arc::new(crate::devices::read),
             protection: Arc::new(|| crate::protection::read_with(true)),
             win11: Arc::new(crate::win11::read),
+            // The window's admin disk job, in this process (asked only when elevated).
+            admin: Arc::new(crate::disks::health_in_process),
         }
     }
 
-    /// A scripted PC (`fake::Script`, the window tests' own).
+    /// A scripted PC (`fake::Script`, the window tests' own). The admin job answers "done, no
+    /// disk" unless a test sets it.
     pub fn script(s: crate::fake::Script) -> Reads {
         let s = Arc::new(s.done());
         macro_rules! of {
@@ -207,7 +230,17 @@ impl Reads {
                 Arc::new(move || s.$f.clone())
             }};
         }
-        Reads { summary: of!(summary), hardware: of!(hardware), storage: of!(storage), battery: of!(battery), windows: of!(windows), devices: of!(devices), protection: of!(protection), win11: of!(win11) }
+        Reads {
+            summary: of!(summary),
+            hardware: of!(hardware),
+            storage: of!(storage),
+            battery: of!(battery),
+            windows: of!(windows),
+            devices: of!(devices),
+            protection: of!(protection),
+            win11: of!(win11),
+            admin: Arc::new(|| Admin::Done { disks: Vec::new(), whole: true }),
+        }
     }
 }
 
@@ -229,6 +262,9 @@ pub struct Services {
     pub own: Vec<PathBuf>,
     /// Whether the companion's token is elevated (`cli_guard::elevation`); None: unreadable.
     pub elevated: Option<bool>,
+    /// Whether `check` runs the admin disk job (`Reads::admin`): only when the token is elevated
+    /// for sure (`elevated == Some(true)`), never on an unreadable one.
+    pub admin_read: bool,
     /// Whether Windows, Program Files and the Startup folders are protected: unless the token
     /// clearly says it is not elevated.
     pub protect_system: bool,
@@ -248,6 +284,15 @@ impl Services {
         // deadline work on the real exe. Never in a shipped build.
         #[cfg(feature = "dev-hooks")]
         dev_slow(&mut reads, &mut deadline);
+        #[allow(unused_mut)]
+        let mut admin_read = guard::elevation() == Some(true);
+        // Live checks only: VIBECHECKUP_DEV_ADMIN_READ=1 runs the in-process admin disk job in an
+        // unelevated shell too, to see the route work on the real exe (Windows then refuses every
+        // disk's read-write open, error 5: nothing is asked of a disk). Never in a shipped build.
+        #[cfg(feature = "dev-hooks")]
+        if std::env::var("VIBECHECKUP_DEV_ADMIN_READ").as_deref() == Ok("1") {
+            admin_read = true;
+        }
         Services {
             reads,
             deadline,
@@ -258,6 +303,7 @@ impl Services {
             probe: Box::new(guard::probe),
             own: vec![p.config, p.local_data],
             elevated: guard::elevation(),
+            admin_read,
             protect_system: guard::elevation() != Some(false),
             connected: Box::new(guard::session_servers),
         }
@@ -445,18 +491,19 @@ fn off_pc_refusal(args: &[OsString], s: &Services, protected: &Protected, off_pc
     {
         return Some((refusal("--out", &[".json"], v), 1));
     }
-    let html = if p.name() == CHECK.name { p.text("--html") } else { None };
-    let h = html.filter(|h| inside(h))?;
+    // `check`'s own output files, in the table's order (core judges them so).
+    let files: [(&str, &[&str]); 2] = [("--html", &[".html", ".htm"]), ("--text", &[".txt"])];
+    let (option, allowed, h) = files.into_iter().filter(|_| p.name() == CHECK.name).find_map(|(o, a)| p.text(o).filter(|h| inside(h)).map(|h| (o, a, h)))?;
     let overwrite = p.given("--overwrite");
     if let Some(v) = out {
         // As core: `--out` is judged first; a refused `--out` is core's to answer.
         let c = guard::check_path(std::path::Path::new(v), &cwd, s).ok()?;
         guard::check_output(&c, &[".json"], overwrite, protected, &*s.probe).ok()?;
-        let doc = refusal("--html", &[".html", ".htm"], h);
+        let doc = refusal(option, allowed, h);
         let _ = (s.write)(&c, doc.as_bytes(), overwrite, protected);
         return Some((doc, 1));
     }
-    Some((refusal("--html", &[".html", ".htm"], h), 1))
+    Some((refusal(option, allowed, h), 1))
 }
 
 // ---------- the command line, typed ----------
@@ -508,13 +555,12 @@ fn line(p: &core::Parsed) -> Result<Line, Usage> {
             let sections = Sec::ALL.into_iter().filter(|s| asked.is_empty() || asked.contains(s)).collect();
             let customer = match p.text("--customer") {
                 None => None,
-                Some(v) => {
-                    let ok = v.to_str().filter(|s| s.chars().count() <= CUSTOMER_MAX && !s.chars().any(char::is_control));
-                    match ok {
-                        Some(s) => Some(s.to_string()),
-                        None => return Err(core::usage(&APP, cmd, "--customer takes a name of at most 60 characters, without control characters.", Some(v))),
-                    }
-                }
+                // Cleaned and cut as the window's page does (`report::html`); a name with nothing
+                // left after the cleaning is a wrong line, as an empty one is.
+                Some(v) => match crate::text::clean_max(&v.to_string_lossy(), CUSTOMER_MAX) {
+                    s if s.is_empty() => return Err(core::usage(&APP, cmd, "--customer takes a name with something printable in it.", Some(v))),
+                    s => Some(s),
+                },
             };
             Line::Check(CheckArgs { sections, private: p.flag("--private"), customer, limit: p.number("--limit").unwrap_or(LIMIT) as usize })
         }
@@ -596,6 +642,7 @@ enum Got {
     Devices(DevicesRead),
     Protection(ProtectionRead),
     Win11(Win11Read),
+    Admin(Admin),
 }
 
 /// The reads that answered in time.
@@ -609,6 +656,11 @@ pub struct Answers {
     pub devices: Option<DevicesRead>,
     pub protection: Option<ProtectionRead>,
     pub win11: Option<Win11Read>,
+    /// The admin disk job's answer, when it was asked (an elevated token, the storage section
+    /// listed); one that did not end in time is the window's "ended early" with nothing kept.
+    pub admin: Option<Admin>,
+    /// The admin disk job did not answer by the deadline.
+    pub admin_late: bool,
 }
 
 /// The reads the asked sections need: each section its own, Windows 11 also the hardware, storage
@@ -622,13 +674,23 @@ pub fn needed(sections: &[Sec]) -> Vec<Sec> {
 }
 
 /// The needed reads, each on a thread of its own (one that hangs holds up no other), waited for
-/// until `deadline`. A read still out then is left to end by itself: the process ends once the
-/// document is out.
-pub fn read_all(reads: &Reads, need: &[Sec], deadline: Duration) -> Answers {
+/// until `deadline`; with `admin` the admin disk job too, as one more such read. A read still out
+/// then is left to end by itself: the process ends once the document is out.
+pub fn read_all(reads: &Reads, need: &[Sec], admin: bool, deadline: Duration) -> Answers {
     let (tx, rx) = std::sync::mpsc::channel::<Got>();
-    for &s in need {
+    let mut jobs: Vec<Option<Sec>> = need.iter().copied().map(Some).collect();
+    if admin {
+        jobs.push(None);
+    }
+    for &s in &jobs {
         let tx = tx.clone();
         let r = reads.clone();
+        let Some(s) = s else {
+            let _ = std::thread::Builder::new().name("read".into()).stack_size(1024 * 1024).spawn(move || {
+                let _ = tx.send(Got::Admin((r.admin)()));
+            });
+            continue;
+        };
         let job: Box<dyn FnOnce() -> Got + Send> = match s {
             Sec::Summary => Box::new(move || Got::Summary((r.summary)())),
             Sec::Hardware => Box::new(move || Got::Hardware(Box::new((r.hardware)()))),
@@ -647,7 +709,7 @@ pub fn read_all(reads: &Reads, need: &[Sec], deadline: Duration) -> Answers {
     drop(tx);
     let mut a = Answers::default();
     let end = Instant::now() + deadline;
-    for _ in 0..need.len() {
+    for _ in 0..jobs.len() {
         match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Ok(g) => match g {
                 Got::Summary(x) => a.summary = Some(x),
@@ -658,9 +720,14 @@ pub fn read_all(reads: &Reads, need: &[Sec], deadline: Duration) -> Answers {
                 Got::Devices(x) => a.devices = Some(x),
                 Got::Protection(x) => a.protection = Some(x),
                 Got::Win11(x) => a.win11 = Some(x),
+                Got::Admin(x) => a.admin = Some(x),
             },
             Err(_) => break,
         }
+    }
+    if admin && a.admin.is_none() {
+        a.admin = Some(Admin::Done { disks: Vec::new(), whole: false });
+        a.admin_late = true;
     }
     a
 }
@@ -833,12 +900,25 @@ fn section_json(s: &Section, timed_out: bool, limit: usize) -> (J, bool) {
     )
 }
 
+/// `disk_health.admin_check`'s word for the admin disk job's outcome (None: not asked, unelevated).
+fn admin_word(admin: Option<&Admin>) -> &'static str {
+    match admin {
+        None => "not_run",
+        Some(Admin::Done { whole: true, .. }) => "ran",
+        Some(Admin::Done { whole: false, .. }) => "ended_early",
+        Some(_) => "failed",
+    }
+}
+
 /// Each disk and whether only the admin check could read its health (`storage::needs_admin`, the
-/// same rule as the window's "Admin check" row); null when the storage read did not answer or the
-/// section was not asked.
+/// same rule as the window's "Admin check" row) and it did not read it here (the job ran and
+/// answered for that disk: `storage::same_path`, the window's own match); null when the storage
+/// read did not answer or the section was not asked. The count is of such disks.
 fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize) {
     let Some(st) = a.storage.as_ref().filter(|_| asked.contains(&Sec::Storage)) else { return (J::Null, 0) };
     let disks: &[crate::disks::DiskRead] = st.disks.as_deref().unwrap_or(&[]);
+    let read = |d: &crate::disks::DiskRead| matches!(&a.admin, Some(Admin::Done { disks, .. }) if disks.iter().any(|x| crate::storage::same_path(&x.path, &d.path)));
+    let unread = |d: &crate::disks::DiskRead| crate::storage::needs_admin(d) && !read(d);
     let rows: Vec<J> = disks
         .iter()
         .enumerate()
@@ -847,17 +927,30 @@ fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize) {
                 Ok(x) if !x.model().is_empty() => crate::text::clean_max(&x.model(), FIELD_MAX),
                 _ => format!("Disk {}", d.number.unwrap_or(i as u32)),
             };
-            J::obj(vec![("number", d.number.into()), ("model", model.into()), ("needs_admin_check", crate::storage::needs_admin(d).into())])
+            J::obj(vec![("number", d.number.into()), ("model", model.into()), ("needs_admin_check", unread(d).into())])
         })
         .collect();
-    let n = disks.iter().filter(|d| crate::storage::needs_admin(d)).count();
-    (J::obj(vec![("admin_check_useful", (n > 0).into()), ("disks", J::Arr(rows))]), n)
+    let n = disks.iter().filter(|d| unread(d)).count();
+    (J::obj(vec![("admin_check", admin_word(a.admin.as_ref()).into()), ("admin_check_useful", (n > 0).into()), ("disks", J::Arr(rows))]), n)
+}
+
+/// The JSON's view of a section: the window's own judgement, but for the "Admin check" group's
+/// note, which tells a person how to start the window (F2: no sentence tells anyone what to do).
+/// The group itself is there only when the admin job ran (elevated); unelevated `NotAvailable`
+/// leaves it out already.
+fn without_window_note(mut s: Section) -> Section {
+    for g in &mut s.groups {
+        if g.title.say() == "Admin check" {
+            g.fields.retain(|f| f.key.say() != "Note");
+        }
+    }
+    s
 }
 
 /// One or a few plain sentences in VibeCheckup's own words (F3): the overall line, which sections
 /// need a look, which did not answer, and how many disks' health was not read. Never a finding's
 /// text: those carry the PC's own names, and are in `sections` as data.
-fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize) -> String {
+fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize, admin: Option<&Admin>) -> String {
     let mut out = vec![format!("{}.", overall.say())];
     let named = |want: State| -> Vec<String> { sections.iter().filter(|(s, late)| !late && s.state() == want).map(|(s, _)| s.id.name().say()).collect() };
     let (bad, warn) = (named(State::Bad), named(State::Warn));
@@ -871,6 +964,12 @@ fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize
     if !late.is_empty() {
         out.push(format!("Not answered within 60 s: {}.", late.join(", ")));
     }
+    match admin_word(admin) {
+        "ran" => out.push("The administrator disk check ran (the shell is elevated).".into()),
+        "ended_early" => out.push("The administrator disk check did not finish within 60 s.".into()),
+        "failed" => out.push("The administrator disk check failed.".into()),
+        _ => {}
+    }
     match admin_disks {
         0 => {}
         1 => out.push("The health of 1 disk was not read: it needs the administrator check.".into()),
@@ -881,10 +980,14 @@ fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize
 
 fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
     let started = Instant::now();
-    let answers = read_all(&s.reads, &needed(&a.sections), s.deadline);
+    // The admin disk job only in a shell already elevated, and only for the storage section.
+    let admin_read = s.admin_read && a.sections.contains(&Sec::Storage);
+    let answers = read_all(&s.reads, &needed(&a.sections), admin_read, s.deadline);
     let now = (s.now)();
-    // The JSON: no admin check to run here (F2: no sentence names a button).
-    let judged = sections(&answers, &a.sections, now, &s.local, &crate::storage::Admin::NotAvailable);
+    // The JSON: unelevated no admin check to run here (F2: no sentence names a button); elevated
+    // the job's own answer, judged as the window judges it after its Check disk health.
+    let json_admin = answers.admin.clone().unwrap_or(Admin::NotAvailable);
+    let judged: Vec<(Section, bool)> = sections(&answers, &a.sections, now, &s.local, &json_admin).into_iter().map(|(x, late)| (without_window_note(x), late)).collect();
     let mut seen: Vec<Personal> = Vec::new();
     let masked: Vec<(Section, bool)> = judged.iter().map(|(x, late)| (mask_section(x, a.private, &mut seen), *late)).collect();
     let plain: Vec<Section> = masked.iter().map(|(x, _)| x.clone()).collect();
@@ -901,24 +1004,40 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
     let late: Vec<J> = masked.iter().filter(|(_, l)| *l).map(|(x, _)| J::from(word_of(x.id))).collect();
     if !late.is_empty() {
         error = Some(Failure { code: "partial", message: "Part of the check did not answer within 60 seconds, so those sections are unknown; the rest is complete.".into(), state: Some("time_limit"), items: late, ..Failure::default() });
+    } else if answers.admin_late {
+        error = Some(Failure { code: "partial", message: "The administrator disk check did not finish within 60 seconds, so the disks it had not read are unknown; the rest is complete.".into(), state: Some("time_limit"), items: vec![J::from("storage")], ..Failure::default() });
     }
-    if let Some(f) = call.file("--html") {
+    let mut text_file: Option<String> = None;
+    let (html, text) = (call.file("--html"), call.file("--text"));
+    if html.is_some() || text.is_some() {
         let (pc_name, serial) = match &answers.summary {
             Some(r) => (r.name.clone().unwrap_or_default(), mask(&crate::summary::report_serial(r), a.private, &mut seen)),
             None => (String::new(), t("unknown")),
         };
-        // The page is the window's report for the PC's owner, word for word (its Storage section
-        // names Check disk health, as the window's does), masked as the JSON is.
-        let page: Vec<Section> = sections(&answers, &a.sections, now, &s.local, &crate::storage::Admin::NotRun).iter().map(|(x, _)| mask_section(x, a.private, &mut seen)).collect();
+        // The window's reports for a person, word for word (unelevated its Storage section names
+        // Check disk health, as the window's does before that check; elevated the job's answer, as
+        // after it), masked as the JSON is.
+        let page_admin = answers.admin.clone().unwrap_or(Admin::NotRun);
+        let page: Vec<Section> = sections(&answers, &a.sections, now, &s.local, &page_admin).iter().map(|(x, _)| mask_section(x, a.private, &mut seen)).collect();
         let model = page.iter().find(|x| x.id == Sec::Summary).map(|x| x.summary.clone()).unwrap_or(Txt::Raw(String::new()));
         let report = crate::report::Report { sections: page, checked: (s.local)(now), pc_name, model, serial, customer: a.customer.clone().unwrap_or_default(), tech: (s.tech)(), version: crate::VERSION.into() };
-        match call.write("--html", crate::report::html(&report).as_bytes()) {
-            Ok(()) => html_file = Some(f.path.shown().to_string_lossy().into_owned()),
-            Err(e) => core::add_failure(&mut error, "--html", e),
+        if let Some(f) = html {
+            match call.write("--html", crate::report::html(&report).as_bytes()) {
+                Ok(()) => html_file = Some(f.path.shown().to_string_lossy().into_owned()),
+                Err(e) => core::add_failure(&mut error, "--html", e),
+            }
+        }
+        // Copy report's text (`report::text`, the window's `report_text`): the technician line
+        // and the customer are the page's only.
+        if let Some(f) = text {
+            match call.write("--text", crate::report::text(&report).as_bytes()) {
+                Ok(()) => text_file = Some(f.path.shown().to_string_lossy().into_owned()),
+                Err(e) => core::add_failure(&mut error, "--text", e),
+            }
         }
     }
     seen.sort();
-    let summary = check_summary(&otext, &masked, admin_disks);
+    let summary = check_summary(&otext, &masked, admin_disks, answers.admin.as_ref());
     let mut result = J::result(
         summary,
         vec![
@@ -933,6 +1052,9 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
     );
     if let Some(h) = html_file {
         result.set("html_file", h);
+    }
+    if let Some(h) = text_file {
+        result.set("text_file", h);
     }
     Outcome { result: Some(result), error }
 }

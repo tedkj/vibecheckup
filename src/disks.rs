@@ -469,3 +469,54 @@ pub fn helper_job(send: &dyn Fn(crate::helper::Msg) -> bool) {
     }
     send(Msg::Done);
 }
+
+/// The admin check's pages read in THIS process, for the command line in a shell the person has
+/// already elevated (LOOSEN Q5, 2026-11-26): `helper_job` itself, with this process's own token
+/// opening the disks, its messages collected as the window collects the helper's
+/// (`collect_pages`). No relaunch, no pipe, no prompt: called only when the token is elevated;
+/// unelevated every disk opens refused, which `collect_pages` keeps as the job's own "could not
+/// open" items.
+#[cfg(windows)]
+pub fn health_in_process() -> crate::storage::Admin {
+    collect_pages(&helper_job)
+}
+
+/// A disk-health job (`helper_job`'s shape): it hands each message to the sink, which says
+/// whether to go on.
+pub type PagesJob<'a> = dyn Fn(&dyn Fn(crate::helper::Msg) -> bool) + 'a;
+
+/// A disk-health job's messages as the window's `admin_event` folds the helper's events into its
+/// state (`controller::App::admin_event`, `admin_view`): each disk kept up to the helper's
+/// `MAX_DISKS`, `Done` whole, a listing error a failure in the window's words (cleaned, at most 200
+/// characters), an end without `Done` an early end with what arrived.
+pub fn collect_pages(job: &PagesJob<'_>) -> crate::storage::Admin {
+    use crate::helper::Msg;
+    use crate::storage::Admin;
+    let disks = std::cell::RefCell::new(Vec::new());
+    let end: std::cell::RefCell<Option<Admin>> = std::cell::RefCell::new(None);
+    job(&|m| {
+        if end.borrow().is_some() {
+            return false;
+        }
+        match m {
+            Msg::Hello { .. } => {}
+            Msg::Disk(d) => {
+                let mut v = disks.borrow_mut();
+                if v.len() < crate::helper::MAX_DISKS {
+                    v.push(d);
+                }
+            }
+            Msg::Error { stage, code } => {
+                let what = if stage == crate::helper::stage::LIST { "the disks could not be listed" } else { "the check failed" };
+                *end.borrow_mut() = Some(Admin::Failed(crate::text::clean_max(&format!("{what} ({})", std::io::Error::from_raw_os_error(code as i32)), 200)));
+            }
+            Msg::Done => *end.borrow_mut() = Some(Admin::Done { disks: Vec::new(), whole: true }),
+        }
+        true
+    });
+    match end.into_inner() {
+        Some(Admin::Done { whole, .. }) => Admin::Done { disks: disks.into_inner(), whole },
+        Some(other) => other,
+        None => Admin::Done { disks: disks.into_inner(), whole: false },
+    }
+}
