@@ -45,6 +45,13 @@ pub(crate) fn same_path(a: &[u16], b: &[u16]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x < 128 && *y < 128 && (*x as u8).eq_ignore_ascii_case(&(*y as u8))) || x == y)
 }
 
+/// Whether the admin job opened this disk at all: false when it says it could not (the window's
+/// "the admin check could not open this disk"). The command line's `disk_health` counts a disk as
+/// read by the admin check only when it was opened.
+pub(crate) fn opened(d: &DiskRaw) -> bool {
+    !d.items.iter().any(|i| i.what == what::OPEN)
+}
+
 fn nvme_health(model: &Txt, page: &[u8]) -> Health {
     let Some(h) = nvme::parse(page) else {
         return Health { level: Level::Unknown, say: tf("{0}: the disk's health page was too short.", vec![model.clone()]), fixes: vec![], fields: vec![] };

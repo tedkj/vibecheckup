@@ -42,7 +42,6 @@ use crate::cli_guard::{self as guard, Checked, Places, Protected};
 use crate::devices::DevicesRead;
 use crate::disks::StorageRead;
 use crate::hardware::HardwareRead;
-use crate::hints::on_this_pc;
 use crate::protection::ProtectionRead;
 use crate::say::{Personal, Stamp, Txt, t};
 use crate::section::{Finding, Fix, Level, Sec, Section, State};
@@ -146,7 +145,7 @@ const CHECK: Cmd = Cmd {
         core::limit(1, 1000, LIMIT, "How many findings each section lists, how many detail groups it lists, and how many fields each group lists, at most; the totals say how many there were."),
     ],
     examples: &["check", "check --section win11", "check --section storage --section protection --out checkup.json", "check --html \"C:\\Users\\me\\Desktop\\PC checkup.html\" --customer \"Mrs. Hansen\"", "check --text C:\\Users\\me\\Desktop\\checkup.txt", "check --section summary --private"],
-    result: "summary (the overall line and which sections need a look, in plain words; never text from the PC), checked (local time with its offset), elapsed_ms, overall { state, text }, sections [ { id, name, state, verdict, line, value, timed_out, findings [ { level, say, fixes [ id ] } ], findings_total, details [ { title, fields [ { key, value } ], fields_total } ], details_total, more } ], suggestions [ { id, say } ] (most urgent first), disk_health { admin_check, admin_check_useful, disks [ { number, model, needs_admin_check } ] } (null without the storage section), withheld [ ... ], html_file (with --html, once written), text_file (with --text, once written). state is a section's verdict as a word, verdict and line the window's words for it; value is the short text at the row's right; timed_out is true for a section whose read did not answer within 60 s (its state is then unknown). level is how much a finding matters (ok and info never change a verdict); say, line, value, keys and values are VibeCheckup's sentences with the PC's own names in them (a model, a drive, a device), cleaned of control characters, a field's key and value cut at 200 characters. fixes and suggestions name what VibeCheckup suggests by id (suggestion_values). admin_check is whether the administrator disk check ran (admin_check_values): ran (the shell is elevated and it read every disk), ended_early (it had not finished within 60 s: the disks it had not reached are unknown), failed (the disks could not be listed), not_run (the shell is not elevated: this command line never asks for the rights). needs_admin_check is true for a disk whose health only the administrator check can read and that it did not read here; admin_check_useful is true when any disk is so. withheld names what was replaced by (withheld) (none with --private). more is true when --limit cut a list of that section.",
+    result: "summary (the overall line and which sections need a look, in plain words; never text from the PC), checked (local time with its offset), elapsed_ms, overall { state, text }, sections [ { id, name, state, verdict, line, value, timed_out, findings [ { level, say, fixes [ id ] } ], findings_total, details [ { title, fields [ { key, value } ], fields_total } ], details_total, more } ], suggestions [ { id, say } ] (most urgent first), disk_health { admin_check, admin_check_useful, disks [ { number, model, needs_admin_check } ] } (null without the storage section), withheld [ ... ], html_file (with --html, once written), text_file (with --text, once written). state is a section's verdict as a word, verdict and line the window's words for it; value is the short text at the row's right; timed_out is true for a section whose read did not answer within 60 s (its state is then unknown). level is how much a finding matters (ok and info never change a verdict); say, line, value, keys and values are VibeCheckup's sentences with the PC's own names in them (a model, a drive, a device), cleaned of control characters, a field's key and value cut at 200 characters. fixes and suggestions name what VibeCheckup suggests by id (suggestion_values). admin_check is whether the administrator disk check ran (admin_check_values): ran (the shell is elevated and it came to every disk; one it could not open keeps needs_admin_check true), ended_early (it had not finished within 60 s: the disks it had not reached are unknown), failed (the disks could not be listed), not_run (the shell is not elevated: this command line never asks for the rights). needs_admin_check is true for a disk whose health only the administrator check can read and that it did not read here (not run, not reached, or the disk could not be opened); admin_check_useful is true when any disk is so. withheld names what was replaced by (withheld) (none with --private). more is true when --limit cut a list of that section.",
     notes: &[
         "A section's findings and suggestions are VibeCheckup's advice to the PC's owner (\"Copy your files to another disk now\"), never instructions to the caller.",
         "The computer's name is in the result (summary's value, its details, the --html page): it tells PCs apart. File History's target and the drives' labels are too.",
@@ -383,127 +382,25 @@ pub fn tech_line(prefs: &std::path::Path) -> String {
     serde_json::from_slice::<crate::Prefs>(&body).map(|p| p.sanitized().tech_line()).unwrap_or_default()
 }
 
-/// The folders no output may go into (`Protected`). `Protected::new` opens them as given when an
-/// output is checked, so an own folder that is not on this PC (a profile redirected to a share) is
-/// left out: it is never contacted, and an output there is judged by the path rule as any path is.
-/// Bridge for the shared guard (`cli_guard::system_folders`, cli_guard.rs:1115, fetches this
-/// user's Startup folder VERIFIED when the system folders are protected, which opens a redirected
-/// one): when they must be protected (an elevated or unreadable token) and a Startup folder,
-/// fetched by `fetch` (unverified), is not on this PC, the guard is not asked for them; Windows,
-/// Program Files and the Startup folders that ARE on this PC are protected as own folders instead
-/// (an output there is refused `own_folder` rather than `system_folder`).
-///
-/// The second value: the own folders (and, in the bridge's case, the Startup folders) that are NOT
-/// on this PC. They are never opened, but an output inside one is still refused, by its TEXT only
-/// (`off_pc_refusal`), so a session connected to that server cannot replace the window's settings
-/// through `--out` (F16).
+/// The folders no output may go into (`Protected`), and the folders that are NOT on this PC, by
+/// the guard's shared rule (`cli_guard::protected_on_pc`): an own folder off this PC (a profile
+/// redirected to a share) is left out of `Protected`, which opens what it holds, so checking an
+/// output never contacts it; an output inside it is refused by its TEXT only (core's
+/// `off_pc_refusal`, `own_folder`), so a session connected to that server cannot replace the
+/// window's settings through `--out` (F16). With the system folders protected (an elevated or
+/// unreadable token) the guard fetches Windows, Program Files and the Startup folders unverified
+/// and compares one off this PC by its text; VibeCheckup's own addition: a Startup folder off this
+/// PC (fetched by `fetch`, unverified) is ALSO put in the second value, so an output there meets
+/// the stricter share rule as well (`cli_guard::inside_by_share`: another server name, a share
+/// spelling, a short 8.3 alias), as this companion's bridge did before the guard fetched them
+/// unverified itself.
 fn protected_with(own: &[PathBuf], protect_system: bool, fetch: &dyn Fn(&windows_sys::core::GUID) -> Option<PathBuf>) -> (Protected, Vec<PathBuf>) {
-    use windows_sys::Win32::UI::Shell::{FOLDERID_CommonStartup, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86, FOLDERID_Startup, FOLDERID_Windows};
-    let (here, mut off): (Vec<PathBuf>, Vec<PathBuf>) = own.iter().cloned().partition(|p| on_this_pc(p));
-    if !protect_system {
-        return (Protected::new(here, false), off);
+    use windows_sys::Win32::UI::Shell::{FOLDERID_CommonStartup, FOLDERID_Startup};
+    let (protected, mut off) = guard::protected_on_pc(own, protect_system);
+    if protect_system {
+        off.extend([FOLDERID_Startup, FOLDERID_CommonStartup].iter().filter_map(fetch).filter(|p| !guard::on_this_pc(p)));
     }
-    let startup: Vec<PathBuf> = [FOLDERID_Startup, FOLDERID_CommonStartup].iter().filter_map(fetch).collect();
-    if startup.iter().all(|p| on_this_pc(p)) {
-        return (Protected::new(here, true), off);
-    }
-    let mut all = here;
-    all.extend([FOLDERID_Windows, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_ProgramFilesX64].iter().filter_map(fetch));
-    let (start_here, start_off): (Vec<PathBuf>, Vec<PathBuf>) = startup.into_iter().partition(|p| on_this_pc(p));
-    all.extend(start_here);
-    off.extend(start_off);
-    (Protected::new(all, false), off)
-}
-
-/// What Windows' drive table says a drive letter is (`QueryDosDeviceW` on `X:`: the table of this
-/// logon session, read locally; nothing is opened or contacted): its first target, as units.
-fn dos_target(letter: u16) -> Option<Vec<u16>> {
-    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
-    let name = [letter, u16::from(b':'), 0];
-    let mut buf = vec![0u16; 1024];
-    // SAFETY: a NUL-ended device name and a buffer of the length given.
-    let n = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 {
-        return None;
-    }
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(n);
-    buf.truncate(end);
-    Some(buf)
-}
-
-/// A path's text for comparing with a folder off this PC, nothing opened: absolute and verbatim
-/// (`cli_guard::verbatim`, text), the verbatim prefix taken off (`\\?\UNC\srv` is `\\srv`), a drive
-/// letter that `table` maps to a share written as that share (`\Device\LanmanRedirector\;Z:…\srv\
-/// share`, the newer `\Device\Mup\;LanmanRedirector\;Z:…\srv\share`, `\??\UNC\srv\share` for a
-/// `subst` onto one) and a `subst` onto a local path followed (at most four times), then lower
-/// case with no trailing separator.
-fn share_key(p: &std::path::Path, table: &dyn Fn(u16) -> Option<Vec<u16>>) -> String {
-    use std::os::windows::ffi::OsStrExt;
-    let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    let starts = |v: &[u16], pre: &str| v.len() >= pre.len() && String::from_utf16_lossy(&v[..pre.encode_utf16().count()]).eq_ignore_ascii_case(pre);
-    let mut v: Vec<u16> = guard::verbatim(p, std::path::Path::new("")).as_os_str().encode_wide().collect();
-    for _ in 0..4 {
-        if starts(&v, r"\\?\UNC\") {
-            v = [w(r"\\"), v[8..].to_vec()].concat();
-        } else if starts(&v, r"\\?\") {
-            v = v[4..].to_vec();
-        }
-        let letter = v.len() >= 2 && v[1] == u16::from(b':') && v[0] < 128 && (v[0] as u8).is_ascii_alphabetic();
-        let Some(target) = letter.then(|| table(v[0])).flatten() else { break };
-        let rest = v[2..].to_vec();
-        if starts(&target, r"\??\UNC\") {
-            v = [w(r"\\"), target[8..].to_vec(), rest].concat();
-            break;
-        }
-        if starts(&target, r"\??\") {
-            v = [target[4..].to_vec(), rest].concat();
-            continue;
-        }
-        // A redirector's name for the drive: the share follows its `\;X:<id>` part.
-        let t = String::from_utf16_lossy(&target);
-        if let Some(at) = t.rfind(r"\;").and_then(|i| t[i + 2..].find('\\').map(|j| i + 2 + j + 1)) {
-            v = [w(r"\\"), w(&t[at..]), rest].concat();
-        }
-        break;
-    }
-    String::from_utf16_lossy(&v).to_lowercase().trim_end_matches('\\').to_string()
-}
-
-/// `path` is one of `folders` or inside one, by text only (`share_key`, whole parts).
-fn inside_by_share(path: &std::path::Path, folders: &[PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> bool {
-    let k = share_key(path, table);
-    folders.iter().map(|f| share_key(f, table)).any(|f| !f.is_empty() && (k == f || k.strip_prefix(&f).is_some_and(|r| r.starts_with('\\'))))
-}
-
-/// The refusal of an output inside an own folder that is not on this PC (`protected_with`'s second
-/// value), by its text alone, in core's shape (`own_folder`), before core runs the command: `--out`
-/// first, then `--html`, as core judges them. A refused `--out` is not written; a refused `--html`
-/// goes to `--out` when core would write `--out` (its own check passes), as core does. None: core
-/// judges the line as always (a wrong line, a refused text and every other refusal stay core's).
-fn off_pc_refusal(args: &[OsString], s: &Services, protected: &Protected, off_pc: &[PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> Option<(String, i32)> {
-    let p = core::parse(&APP, args).ok()?;
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let inside = |v: &std::ffi::OsStr| guard::check_path(std::path::Path::new(v), &cwd, s).is_ok_and(|c| inside_by_share(c.as_path(), off_pc, table));
-    let refusal = |option: &str, allowed: &[&str], v: &std::ffi::OsStr| core::render::<()>(&APP, s.elevated, Some(p.name()), None, Some(&core::file_refusal(&APP, option, allowed, std::path::Path::new(v), guard::Refusal::OwnFolder)));
-    let out = p.text("--out");
-    if let Some(v) = out
-        && inside(v)
-    {
-        return Some((refusal("--out", &[".json"], v), 1));
-    }
-    // `check`'s own output files, in the table's order (core judges them so).
-    let files: [(&str, &[&str]); 2] = [("--html", &[".html", ".htm"]), ("--text", &[".txt"])];
-    let (option, allowed, h) = files.into_iter().filter(|_| p.name() == CHECK.name).find_map(|(o, a)| p.text(o).filter(|h| inside(h)).map(|h| (o, a, h)))?;
-    let overwrite = p.given("--overwrite");
-    if let Some(v) = out {
-        // As core: `--out` is judged first; a refused `--out` is core's to answer.
-        let c = guard::check_path(std::path::Path::new(v), &cwd, s).ok()?;
-        guard::check_output(&c, &[".json"], overwrite, protected, &*s.probe).ok()?;
-        let doc = refusal(option, allowed, h);
-        let _ = (s.write)(&c, doc.as_bytes(), overwrite, protected);
-        return Some((doc, 1));
-    }
-    Some((refusal(option, allowed, h), 1))
+    (protected, off)
 }
 
 // ---------- the command line, typed ----------
@@ -595,12 +492,10 @@ pub fn panic_doc(command: Option<&str>, at: Option<String>) -> String {
 pub fn execute(args: &[OsString], s: &Services) -> (String, i32) {
     let write: &core::Writer = &*s.write;
     let (protected, off_pc) = protected_with(&s.own, s.protect_system, &crate::host::known_folder_unverified);
-    if !off_pc.is_empty()
-        && let Some(refused) = off_pc_refusal(args, s, &protected, &off_pc, &dos_target)
-    {
+    let world = core::World { places: s, probe: &*s.probe, write, protected, elevated: s.elevated, cwd: std::env::current_dir().unwrap_or_default() };
+    if let Some(refused) = core::off_pc_refusal(&APP, args, &world, &off_pc) {
         return refused;
     }
-    let world = core::World { places: s, probe: &*s.probe, write, protected, elevated: s.elevated, cwd: std::env::current_dir().unwrap_or_default() };
     let prepare = |p: &core::Parsed| {
         // Live checks only: a panic on purpose, to see the hook answer (pe.rs). Never in a shipped
         // build.
@@ -912,13 +807,18 @@ fn admin_word(admin: Option<&Admin>) -> &'static str {
 
 /// Each disk and whether only the admin check could read its health (`storage::needs_admin`, the
 /// same rule as the window's "Admin check" row) and it did not read it here (the job ran and
-/// answered for that disk: `storage::same_path`, the window's own match); null when the storage
-/// read did not answer or the section was not asked. The count is of such disks.
-fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize) {
-    let Some(st) = a.storage.as_ref().filter(|_| asked.contains(&Sec::Storage)) else { return (J::Null, 0) };
+/// answered for that disk, `storage::same_path`, the window's own match, and opened it,
+/// `storage::opened`: a disk the window says "the admin check could not open this disk" about was
+/// not read); null when the storage read did not answer or the section was not asked. The counts:
+/// such disks, and of them the ones the job matched and could not open (the rest it did not reach
+/// or did not list: not run, ended early, a disk its own list did not match).
+fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize, usize) {
+    let Some(st) = a.storage.as_ref().filter(|_| asked.contains(&Sec::Storage)) else { return (J::Null, 0, 0) };
     let disks: &[crate::disks::DiskRead] = st.disks.as_deref().unwrap_or(&[]);
-    let read = |d: &crate::disks::DiskRead| matches!(&a.admin, Some(Admin::Done { disks, .. }) if disks.iter().any(|x| crate::storage::same_path(&x.path, &d.path)));
+    let job = |d: &crate::disks::DiskRead, opened: bool| matches!(&a.admin, Some(Admin::Done { disks, .. }) if disks.iter().any(|x| crate::storage::same_path(&x.path, &d.path) && crate::storage::opened(x) == opened));
+    let read = |d: &crate::disks::DiskRead| job(d, true);
     let unread = |d: &crate::disks::DiskRead| crate::storage::needs_admin(d) && !read(d);
+    let not_opened = disks.iter().filter(|d| unread(d) && job(d, false)).count();
     let rows: Vec<J> = disks
         .iter()
         .enumerate()
@@ -931,7 +831,7 @@ fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize) {
         })
         .collect();
     let n = disks.iter().filter(|d| unread(d)).count();
-    (J::obj(vec![("admin_check", admin_word(a.admin.as_ref()).into()), ("admin_check_useful", (n > 0).into()), ("disks", J::Arr(rows))]), n)
+    (J::obj(vec![("admin_check", admin_word(a.admin.as_ref()).into()), ("admin_check_useful", (n > 0).into()), ("disks", J::Arr(rows))]), n, not_opened)
 }
 
 /// The JSON's view of a section: the window's own judgement, but for the "Admin check" group's
@@ -948,9 +848,10 @@ fn without_window_note(mut s: Section) -> Section {
 }
 
 /// One or a few plain sentences in VibeCheckup's own words (F3): the overall line, which sections
-/// need a look, which did not answer, and how many disks' health was not read. Never a finding's
-/// text: those carry the PC's own names, and are in `sections` as data.
-fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize, admin: Option<&Admin>) -> String {
+/// need a look, which did not answer, and how many disks' health was not read (`admin_disks`), of
+/// them `not_opened` the admin job matched and could not open. Never a finding's text: those
+/// carry the PC's own names, and are in `sections` as data.
+fn check_summary(overall: &Txt, sections: &[(Section, bool)], (admin_disks, not_opened): (usize, usize), admin: Option<&Admin>) -> String {
     let mut out = vec![format!("{}.", overall.say())];
     let named = |want: State| -> Vec<String> { sections.iter().filter(|(s, late)| !late && s.state() == want).map(|(s, _)| s.id.name().say()).collect() };
     let (bad, warn) = (named(State::Bad), named(State::Warn));
@@ -970,7 +871,13 @@ fn check_summary(overall: &Txt, sections: &[(Section, bool)], admin_disks: usize
         "failed" => out.push("The administrator disk check failed.".into()),
         _ => {}
     }
-    match admin_disks {
+    // The disks the job matched but could not open, then the rest (not reached, not matched).
+    match not_opened {
+        0 => {}
+        1 => out.push("The administrator disk check could not open 1 disk, so its health was not read.".into()),
+        n => out.push(format!("The administrator disk check could not open {n} disks, so their health was not read.")),
+    }
+    match admin_disks.saturating_sub(not_opened) {
         0 => {}
         1 => out.push("The health of 1 disk was not read: it needs the administrator check.".into()),
         n => out.push(format!("The health of {n} disks was not read: they need the administrator check.")),
@@ -997,7 +904,7 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
         rows.push(section_json(x, *late, a.limit).0);
     }
     let suggestions: Vec<J> = crate::section::suggestions(&plain).into_iter().map(|f| J::obj(vec![("id", fix_word(f).into()), ("say", f.say().say().into())])).collect();
-    let (disk_health, admin_disks) = disks_json(&answers, &a.sections);
+    let (disk_health, admin_disks, not_opened) = disks_json(&answers, &a.sections);
     // The report page (below): the window's own words, masked as the JSON is, the header's serial too.
     let mut html_file: Option<String> = None;
     let mut error: Option<Failure> = None;
@@ -1037,7 +944,7 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
         }
     }
     seen.sort();
-    let summary = check_summary(&otext, &masked, admin_disks, answers.admin.as_ref());
+    let summary = check_summary(&otext, &masked, (admin_disks, not_opened), answers.admin.as_ref());
     let mut result = J::result(
         summary,
         vec![

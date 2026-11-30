@@ -128,20 +128,12 @@ fn list_judged(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf>
     }
 }
 
-/// No server at all, for the command line's judged reads (the startup folders here, File
-/// History's Config1.xml, its own folders and the technician line): a path on a share is refused
-/// by its text, before anything is opened or contacted (a drive letter mapped to a share passes
-/// the text and is refused by the guard's walk, which asks Windows' drive table, never the share).
-pub struct NoServers;
-
-impl crate::cli_guard::Places for NoServers {
-    fn remembered(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn connected(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
+// No server at all, for the command line's judged reads (the startup folders here, File
+// History's Config1.xml, its own folders and the technician line): the guard's
+// `cli_guard::NoServers`. A path on a share is refused by its text, before anything is opened or
+// contacted (a drive letter mapped to a share passes the text and is refused by the guard's walk,
+// which asks Windows' drive table, never the share).
+use crate::cli_guard::NoServers;
 
 /// The names in a startup folder, for the command line: the path judged by the path rule with no
 /// server known (a share is refused by its text, never contacted), then walked from its drive down
@@ -166,19 +158,7 @@ pub fn judged_names(dir: &std::path::Path, cap: usize) -> Result<Option<Vec<Stri
     Ok(Some(listing?.entries.into_iter().map(|e| e.name.to_string_lossy().into_owned()).collect()))
 }
 
-/// Whether a folder of the app's own (or a Startup folder) is on this PC: its text passes the path
-/// rule with no server known, and the guard's walk judges every step local (junctions judged by
-/// their target: a drive letter mapped to a share, a junction onto a share, a symbolic link to
-/// anywhere, an odd name, a placeholder or Windows' own error all count as NOT on this PC: told
-/// from Windows' drive table and the links' own data, never by opening a share). A folder that is
-/// not there counts as on this PC (its text still protects it).
-pub fn on_this_pc(p: &std::path::Path) -> bool {
-    use crate::cli_guard::{self as guard, WalkRefusal as W};
-    let Ok(c) = guard::check_path(p, std::path::Path::new(""), &NoServers) else { return false };
-    matches!(guard::walk(&c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }), Ok(_) | Err(W::Missing { .. }))
-}
-
-/// Whether `p` is a FOLDER that is there on this PC (`on_this_pc`, and it exists): the shell's
+/// Whether `p` is a FOLDER that is there on this PC (`cli_guard::on_this_pc`, and it exists): the shell's
 /// own caches go under the local app data folder, and Windows makes that folder tree when it is
 /// missing, so a call that writes there is made only when this holds (`bitlocker::read_judged`).
 pub fn folder_on_this_pc(p: &std::path::Path) -> bool {

@@ -69,7 +69,8 @@ It only reads and never asks for administrator rights. The check contacts no oth
 `--out`, `--html` and `--text` may name a mapped network drive. **Check disk health** (the SMART
 health of SATA and USB disks, which needs administrator rights): in a shell you already started
 as administrator, the command line reads it too, the way the window's check does (each disk opened
-for the same read-only health questions; nothing on a disk changes), and says `admin_check: ran`.
+for the same read-only health questions; nothing on a disk changes), and says `admin_check: ran`;
+a disk it could not open still says `needs_admin_check`, and the summary counts it.
 In an ordinary shell it says per disk whether that check could read its health
 (`needs_admin_check`), and that is no error; it never asks for the rights. A check waits at most 60 seconds: a part of
 the PC that has not answered by then is `unknown` with `timed_out`, and the answer is `partial`

@@ -369,6 +369,18 @@ pub fn laptop_pages() -> Vec<crate::helper::Msg> {
         .collect()
 }
 
+/// `laptop_pages` with every disk the job came to not opened (`code`: the Win32 error of the open,
+/// as the job sends it when Windows refuses the disk).
+pub fn laptop_pages_not_opened(code: u32) -> Vec<crate::helper::Msg> {
+    laptop_pages()
+        .into_iter()
+        .map(|m| match m {
+            crate::helper::Msg::Disk(d) => crate::helper::Msg::Disk(DiskRaw { items: vec![Item { what: what::OPEN, code, bytes: Vec::new() }], ..d }),
+            other => other,
+        })
+        .collect()
+}
+
 /// The disk-health job's answer when the disks cannot be listed (`code`: a Win32 error).
 pub fn list_error(code: u32) -> crate::helper::Msg {
     crate::helper::Msg::Error { stage: crate::helper::stage::LIST, code }
