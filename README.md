@@ -85,7 +85,7 @@ A real run:
 > VibeCheckup-cli.exe check --section win11
 {
   "app": "vibecheckup",
-  "version": "0.2.0-preview",
+  "version": "0.2.1-preview",
   "contract": 2,
   "elevated": false,
   "command": "check",
