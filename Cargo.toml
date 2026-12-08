@@ -1,6 +1,6 @@
 [package]
 name = "vibecheckup"
-version = "0.2.1-preview"
+version = "0.2.2-preview"
 description = "VibeCheckup: What this PC is and what shape it is in, on one printable page."
 authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"
