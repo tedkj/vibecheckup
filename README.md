@@ -16,7 +16,10 @@ installed. It is written in Rust with a native Slint interface, with no browser 
 ## What it does and doesn't do
 
 - **It only reads.** It changes nothing on the PC: no cleaning, no "optimising", no driver
-  downloads. It opens disks with no access rights at all, and never uses WMI.
+  downloads. The normal check opens disks with no access rights at all, and it never uses WMI.
+  Check disk health is the one exception: Windows only answers SMART questions on a disk opened
+  for reading and writing, so its helper opens the disks that way, and then only asks the
+  read-only health questions.
 - **One admin step, only when you ask.** **Check disk health** (the shield button) asks Windows
   for administrator rights once to read the disks' SMART and NVMe health data. The app itself
   never runs as administrator; it starts a small helper of itself for that one job, which reads,
@@ -26,7 +29,9 @@ installed. It is written in Rust with a native Slint interface, with no browser 
 - **No temperatures.** Reading the processor's or graphics card's temperature needs a kernel
   driver, which Windows Defender now blocks, so VibeCheckup doesn't.
 - **The report** is one self-contained HTML file: no scripts, nothing loaded from the internet,
-  readable in black and white. It opens in your browser, where you print it.
+  readable in black and white. It opens in your browser, where you print it. It includes the PC's
+  and the disks' serial numbers, the PC's UUID and the OneDrive account's e-mail address, so look
+  it over before you hand it to anyone but the owner.
 
 ## What it touches on your PC
 
@@ -148,7 +153,7 @@ Windows SmartScreen may still warn before it runs. Compare the installer's SHA-2
 `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\VibeCheckup_0.1.0-preview_x64-setup.exe
+Get-FileHash .\VibeCheckup_<version>_x64-setup.exe
 ```
 
 ## Building from source

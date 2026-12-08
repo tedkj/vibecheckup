@@ -385,7 +385,6 @@ pub fn eval(r: &StorageRead, admin: &Admin) -> Section {
             Admin::Done { whole: true, .. } => t("done"),
             Admin::Done { whole: false, .. } => t("ended early: what arrived is shown"),
         });
-        ag.add(t("Note"), t("Run VibeCheckup in an administrator's session for the admin check: when Windows asks for another account's password, the check cannot report back."));
         s.groups.push(ag);
     }
     s.summary = if summary_disks.is_empty() {
