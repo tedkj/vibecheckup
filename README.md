@@ -26,7 +26,8 @@ installed. It is written in Rust with a native Slint interface, with no browser 
   never runs as administrator; it starts a small helper of itself for that one job, which reads,
   answers and exits. Saying no to the prompt changes nothing. The helper is this same program,
   started again with administrator rights. The Windows prompt shows its publisher. Check it
-  before you agree.
+  before you agree. It also works when a standard user types an administrator's name and
+  password (or PIN) at that prompt.
 - **Verdicts are careful.** A false alarm in front of a customer costs trust, so a disk is only
   called failing on clear signs, and anything it couldn't read says "unknown", never "fine".
 - **No temperatures.** Reading the processor's or graphics card's temperature needs a kernel

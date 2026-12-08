@@ -4,10 +4,15 @@
 //! administrator's password typed at the prompt runs the helper as that administrator), then
 //! relaunches its own exe from its
 //! final path with `ShellExecuteExW` verb `runas`: `VibeCheckup.exe --helper <job> <pipe>` (one
-//! UAC prompt; declining changes nothing else). The client that connects must be that very
-//! process (`GetNamedPipeClientProcessId` against the PID ShellExecuteEx returned) running this
-//! very exe (`QueryFullProcessImageNameW`, compared by file identity, not by path). The helper
-//! checks the pipe's server the same way.
+//! UAC prompt; declining changes nothing else). The pipe is listening before the launch, so a
+//! helper that connects and ends at once is still seen. The client that connects must be that
+//! very process (`GetNamedPipeClientProcessId` against the PID ShellExecuteEx returned) running
+//! this very exe (`QueryFullProcessImageNameW` on the handle the launch gave back, compared by
+//! file identity, not by path). The helper checks the pipe's server the same way, by its id. A
+//! helper running as another account's administrator may not open the app's process by default,
+//! so the app first lets elevated Administrators ask which exe it runs (that right only); a
+//! helper that still cannot ends with its own code (6), and the app says in plain words what
+//! happened and what to do.
 //!
 //! Each admin step is one named job from a fixed table (only `disk-health` so far). The helper
 //! waits for the app's request (the job's typed parameters: none for `disk-health`), does the
@@ -379,12 +384,78 @@ mod sys {
         if h.is_null() {
             return None;
         }
+        let img = image_of_handle(h);
+        // SAFETY: the handle opened above, closed once.
+        unsafe { CloseHandle(h) };
+        img
+    }
+
+    /// The image path of a process we hold a handle to. The app asks the helper it launched this
+    /// way: when the helper runs as another account's administrator, opening it again by its id
+    /// is refused, while the handle Windows gave back at the launch can still be asked.
+    pub fn image_of_handle(h: HANDLE) -> Option<Vec<u16>> {
+        if h.is_null() {
+            return None;
+        }
         let mut buf = vec![0u16; 32_768];
         let mut n = buf.len() as u32;
-        // SAFETY: a buffer and its length in units.
+        // SAFETY: a process handle the caller holds open, a buffer and its length in units.
         let ok = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) } != 0;
-        unsafe { CloseHandle(h) };
         ok.then(|| buf[..n as usize].to_vec())
+    }
+
+    /// What elevated Administrators may do to this process: ask which exe it runs, nothing more
+    /// (the helper opens the app's process with exactly this right, and nothing else of it).
+    pub const ADMIN_RIGHTS: u32 = PROCESS_QUERY_LIMITED_INFORMATION;
+
+    /// Adds one entry to this process's own access list: Administrators may ask which exe it
+    /// runs (`ADMIN_RIGHTS`). A process's default list admits only its own account, SYSTEM and
+    /// its logon session, so a helper running as another account's administrator could not check
+    /// it is talking to VibeCheckup. An unelevated administrator holds Administrators deny-only,
+    /// so only an elevated one gains this, and an elevated administrator can already do far more.
+    /// The entries already there stay as they are. Ok, or the Win32 code (the caller carries on:
+    /// the helper then ends with its own code and the app says what to do).
+    pub fn admit_admins() -> Result<(), u32> {
+        use windows_sys::Win32::Security::Authorization::{EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, NO_MULTIPLE_TRUSTEE, SE_KERNEL_OBJECT, SetEntriesInAclW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W};
+        let mut admins = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+        let mut admins_len = SECURITY_MAX_SID_SIZE;
+        // SAFETY: a buffer of SECURITY_MAX_SID_SIZE bytes for the well-known SID, its size given.
+        if unsafe { CreateWellKnownSid(WinBuiltinAdministratorsSid, std::ptr::null_mut(), admins.as_mut_ptr().cast(), &mut admins_len) } == 0 {
+            // SAFETY: no arguments: this thread's last error.
+            return Err(unsafe { GetLastError() });
+        }
+        // SAFETY: the pseudo handle of this process (all access, READ_CONTROL and WRITE_DAC with
+        // it); `dacl` points into `sd`, which the system allocated and is freed once below, after
+        // the last use of `dacl`; the new list is the system's too, freed once after it is set.
+        unsafe {
+            let me = GetCurrentProcess();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            let e = GetSecurityInfo(me, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd);
+            if e != ERROR_SUCCESS {
+                return Err(e);
+            }
+            if dacl.is_null() {
+                // No list at all admits everyone already; a list of one entry would shut out the rest.
+                LocalFree(sd as HLOCAL);
+                return Ok(());
+            }
+            let ea = EXPLICIT_ACCESS_W {
+                grfAccessPermissions: ADMIN_RIGHTS,
+                grfAccessMode: GRANT_ACCESS,
+                grfInheritance: NO_INHERITANCE,
+                Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: TRUSTEE_IS_SID, TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP, ptstrName: admins.as_mut_ptr().cast() },
+            };
+            let mut new: *mut ACL = std::ptr::null_mut();
+            let e = SetEntriesInAclW(1, &ea, dacl, &mut new);
+            LocalFree(sd as HLOCAL);
+            if e != ERROR_SUCCESS {
+                return Err(e);
+            }
+            let e = SetSecurityInfo(me, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), new, std::ptr::null());
+            LocalFree(new as HLOCAL);
+            if e == ERROR_SUCCESS { Ok(()) } else { Err(e) }
+        }
     }
 
     /// A file's identity: its volume's serial number and its 128-bit file id (`FILE_ID_INFO`),
@@ -646,6 +717,50 @@ mod sys {
         ov
     }
 
+    /// The app's pipe, listening: the connect is under way before the helper is launched, so a
+    /// helper that connects at once, and maybe ends at once, is still seen connecting.
+    pub struct Listening {
+        h: HANDLE,
+        _ev: WinEvent,
+        ov: Box<OVERLAPPED>,
+        /// The connect is still under way (cancelled when this goes).
+        pending: bool,
+    }
+
+    impl Drop for Listening {
+        fn drop(&mut self) {
+            if self.pending {
+                // SAFETY: cancel our own connect, then wait for it to finish with `ov`, which
+                // lives until the fields go, after this.
+                unsafe {
+                    CancelIoEx(self.h, &*self.ov);
+                    let mut n = 0u32;
+                    GetOverlappedResult(self.h, &*self.ov, &mut n, 1);
+                }
+            }
+        }
+    }
+
+    /// Start listening on `server` (it must outlive the result). Someone already connected is
+    /// fine here: the client check after the launch tells who it is.
+    pub fn listen(server: &Server) -> Result<Listening, String> {
+        let ev = event();
+        let mut ov = Box::new(overlapped(&ev));
+        // SAFETY: an overlapped connect on our pipe; `ov` is boxed, so it stays put until the
+        // connect is done or cancelled (`Listening`'s drop).
+        let c = unsafe { ConnectNamedPipe(server.h, &mut *ov) };
+        // SAFETY: no arguments: this thread's last error.
+        let err = unsafe { GetLastError() };
+        let pending = if c != 0 || err == ERROR_PIPE_CONNECTED {
+            false
+        } else if err == ERROR_IO_PENDING {
+            true
+        } else {
+            return Err(format!("the pipe did not wait ({})", std::io::Error::from_raw_os_error(err as i32)));
+        };
+        Ok(Listening { h: server.h, _ev: ev, ov, pending })
+    }
+
     /// The relaunch: this exe (from its final path), elevated, with the job's arguments. Blocks
     /// until the UAC prompt is answered. Ok(process handle), or Err(Win32 code): 1223 is "the
     /// user said no".
@@ -685,6 +800,13 @@ mod sys {
             Ok(s) => s,
             Err(e) => return emit(Event::Failed(e)),
         };
+        // The helper may run as another account's administrator (a password typed at the
+        // prompt): let it check this process. If that fails, the helper says so by its exit code.
+        let _ = admit_admins();
+        let listening = match listen(&server) {
+            Ok(l) => l,
+            Err(e) => return emit(Event::Failed(e)),
+        };
         emit(Event::Asking);
         let process = match relaunch(job, &server.name, hwnd) {
             Ok(p) => p,
@@ -697,46 +819,75 @@ mod sys {
         if stop.load(Ordering::SeqCst) {
             return; // given up while the prompt was open: the helper finds no pipe and ends
         }
-        serve(&server, proc_.raw(), helper_pid, job, started + CONNECT_WAIT, stop, emit);
+        serve(&server, listening, proc_.raw(), helper_pid, job, started + CONNECT_WAIT, stop, emit);
     }
 
-    /// Why the helper ended before it connected, from its exit code (`super::gone_text`).
-    fn gone_words(process: HANDLE) -> String {
+    /// How long the app waits for a helper that broke off to end, to read why from its exit code.
+    /// Only a failure waits this long; a helper ending on its own takes far less, even on a busy PC.
+    const ENDED_WAIT: u32 = 5000;
+
+    /// The exit code of `process` once it has ended, waiting at most `ENDED_WAIT` (None: still
+    /// running, no handle, or not readable).
+    fn ended(process: HANDLE) -> Option<u32> {
+        if process.is_null() {
+            return None;
+        }
+        // SAFETY: a process handle the caller holds open; a bounded wait.
+        if unsafe { WaitForSingleObject(process, ENDED_WAIT) } != WAIT_OBJECT_0 {
+            return None;
+        }
         let mut code = 0u32;
-        // SAFETY: the helper's process handle, still held; an out value.
-        let known = unsafe { GetExitCodeProcess(process, &mut code) } != 0;
-        super::gone_text(known.then_some(code))
+        // SAFETY: the same handle and an out value.
+        (unsafe { GetExitCodeProcess(process, &mut code) } != 0 && code != 259).then_some(code)
     }
 
-    /// Wait for the helper (`pid`, started as `process`) to connect until `deadline`, check it is
-    /// that process running this exe, send it the request, then read what it says until done.
-    pub fn serve(server: &Server, process: HANDLE, pid: u32, job: Job, deadline: Instant, stop: &AtomicBool, emit: &dyn Fn(Event)) {
-        let ev = event();
-        let mut ov = overlapped(&ev);
-        // SAFETY: an overlapped connect on our pipe.
-        let r = unsafe { ConnectNamedPipe(server.h, &mut ov) };
-        let err = unsafe { GetLastError() };
-        if r == 0 && err != ERROR_PIPE_CONNECTED {
-            if err != ERROR_IO_PENDING {
-                return emit(Event::Failed(format!("the pipe did not wait ({})", std::io::Error::from_raw_os_error(err as i32))));
-            }
-            match wait(server.h, &mut ov, deadline, stop, process) {
+    /// The helper went away. Before its hello, a helper that ended because it could not check
+    /// the app never read a disk, so that is said in plain words, not as an early end.
+    fn gone(process: HANDLE, hello: bool) -> Event {
+        if !hello && ended(process) == Some(EXIT_NO_REACH) {
+            return Event::NeverConnected(super::gone_text(Some(EXIT_NO_REACH)));
+        }
+        Event::Gone
+    }
+
+    /// Wait for the helper (`pid`, started as `process`) to connect on `l` until `deadline`,
+    /// check it is that process running this exe, send it the request, then read what it says
+    /// until done.
+    #[allow(clippy::too_many_arguments)]
+    pub fn serve(server: &Server, mut l: Listening, process: HANDLE, pid: u32, job: Job, deadline: Instant, stop: &AtomicBool, emit: &dyn Fn(Event)) {
+        if l.pending {
+            let end = wait(server.h, &mut l.ov, deadline, stop, process);
+            // Done, or cancelled and finished by `wait`.
+            l.pending = false;
+            match end {
                 End::Done(_) => {}
                 End::Deadline => return emit(Event::NeverConnected("the helper did not connect within 2 minutes".into())),
                 End::Stopped => return,
-                End::ProcessGone => return emit(Event::NeverConnected(gone_words(process))),
+                End::ProcessGone => return emit(Event::NeverConnected(super::gone_text(ended(process)))),
                 End::Error(e) => return emit(Event::Failed(format!("the pipe failed ({})", std::io::Error::from_raw_os_error(e as i32)))),
             }
         }
-        // Who connected: the process we started, running this exe.
+        drop(l);
+        // Who connected: the process we started (by id), running this exe, asked through the
+        // handle the launch gave back (a helper running as another account's administrator
+        // refuses to be opened again by its id).
         let mut client = 0u32;
+        // SAFETY: our pipe handle and an out value.
         let ok = unsafe { GetNamedPipeClientProcessId(server.h, &mut client) } != 0;
-        let same = match (own_exe(), image_of(client)) {
+        let same = match (own_exe(), image_of_handle(process)) {
             (Some(a), Some(b)) => same_file(&a, &b),
             _ => false,
         };
-        if !ok || client != pid || !same {
-            return emit(Event::Failed("something else connected to the helper's pipe: it was closed".into()));
+        if !(ok && client == pid && same) {
+            if ok && client != pid {
+                return emit(Event::Failed(super::STRANGER.into()));
+            }
+            // Our helper, or a client already gone: a helper that ended says why by its code.
+            return emit(match ended(process) {
+                Some(code) => Event::NeverConnected(super::gone_text(Some(code))),
+                None if ok => Event::Failed(super::unchecked_helper()),
+                None => Event::Failed(super::STRANGER.into()),
+            });
         }
         emit(Event::Connected);
         // The request: only now does the helper start its job.
@@ -748,15 +899,16 @@ mod sys {
         if r == 0 && unsafe { GetLastError() } == ERROR_IO_PENDING {
             let never = AtomicBool::new(false);
             if !matches!(wait(server.h, &mut wov, Instant::now() + Duration::from_secs(5), &never, std::ptr::null_mut()), End::Done(_)) {
-                return emit(Event::Gone);
+                return emit(gone(process, false));
             }
         } else if r == 0 {
-            return emit(Event::Gone);
+            return emit(gone(process, false));
         }
-        read_loop(server, job, stop, emit);
+        read_loop(server, process, job, stop, emit);
     }
 
-    fn read_loop(server: &Server, job: Job, stop: &AtomicBool, emit: &dyn Fn(Event)) {
+    fn read_loop(server: &Server, process: HANDLE, job: Job, stop: &AtomicBool, emit: &dyn Fn(Event)) {
+        let mut hello = false;
         let mut dec = Decoder::default();
         let mut buf = vec![0u8; 16 * 1024];
         // The helper's own watchdog ends it at its limit; a little more for the pipe to say so.
@@ -776,11 +928,11 @@ mod sys {
                     End::Done(n) => n,
                     // Stopped: the window is closing; the helper sees its pipe close and ends.
                     End::Stopped => return,
-                    End::Deadline | End::ProcessGone | End::Error(_) => return emit(Event::Gone),
+                    End::Deadline | End::ProcessGone | End::Error(_) => return emit(gone(process, hello)),
                 }
             } else {
                 // ERROR_BROKEN_PIPE: the helper is gone.
-                return emit(Event::Gone);
+                return emit(gone(process, hello));
             };
             if n == 0 {
                 continue;
@@ -789,7 +941,7 @@ mod sys {
                 Ok(msgs) => {
                     for m in msgs {
                         match m {
-                            Msg::Hello { .. } => {}
+                            Msg::Hello { .. } => hello = true,
                             Msg::Disk(d) => emit(Event::Disk(d)),
                             Msg::Error { stage, code } => {
                                 let what = if stage == super::stage::LIST { "the helper could not list the disks" } else { "the helper failed" };
@@ -852,8 +1004,9 @@ mod sys {
     }
 
     /// Connect to the app's pipe, identification-level only (the app cannot act as us), and
-    /// check that its server is this exe.
-    pub fn connect(pipe: &str) -> Option<Client> {
+    /// check that its server is this exe. Err: the exit code, `EXIT_NO_REACH` when the app's
+    /// process could not be opened to check it, else 5.
+    pub fn connect(pipe: &str) -> Result<Client, u32> {
         let w = crate::win::wide(pipe);
         for _ in 0..3 {
             // SAFETY: a NUL-terminated name; the handle is ours.
@@ -865,40 +1018,57 @@ mod sys {
                     unsafe { WaitNamedPipeW(w.as_ptr(), 2000) };
                     continue;
                 }
-                return None;
+                return Err(5);
             }
             let c = Client(h);
             let mut server = 0u32;
             if unsafe { GetNamedPipeServerProcessId(h, &mut server) } == 0 {
-                return None;
+                return Err(5);
             }
             // The helper checks a real path of its own (R-LINK-1: started from the final path).
-            let mine = launch_path()?;
-            let theirs = image_of(server)?;
-            return same_file(&mine, &theirs).then_some(c);
+            let mine = launch_path().ok_or(5u32)?;
+            let theirs = image_of(server).ok_or(EXIT_NO_REACH)?;
+            return if same_file(&mine, &theirs) { Ok(c) } else { Err(5) };
         }
-        None
+        Err(5)
     }
 }
 
 #[cfg(windows)]
 pub use sys::{Client, connect, elevated, launch_path, own_exe, run_job, same_file, serve};
 
-/// Why the helper ended before it connected, from its exit code (`run`): 3, Windows started it
+/// The helper's exit code when it could not open the app's process to check it is VibeCheckup:
+/// it runs as another account's administrator, and Windows kept it out.
+pub const EXIT_NO_REACH: u32 = 6;
+
+/// Why the helper ended before it read a disk, from its exit code (`run`): 3, Windows started it
 /// without administrator rights; 5, it found no pipe it could open, or something other than this
-/// app at the other end. The pipe admits an elevated administrator, so another account's password
-/// at the prompt should get through; if it still does not, signing in as that administrator does.
+/// app at the other end; 6, it ran as another account's administrator and could not open this
+/// app to check it. The app lets an elevated administrator check it, so that should get through;
+/// if it still does not, signing in as that administrator does. Each text fits the 200
+/// characters the window keeps of a failure.
 pub fn gone_text(code: Option<u32>) -> String {
     match code {
+        Some(EXIT_NO_REACH) => "the helper ran as the administrator whose password was typed and Windows kept it from checking VibeCheckup, so no disk was read; sign in as that administrator, or run it from an account that is one".into(),
         Some(3) => "Windows started the helper without administrator rights".into(),
-        Some(5) => "the helper started but could not connect back to VibeCheckup (if Windows asked for another account's password, run VibeCheckup while signed in as that administrator)".into(),
+        Some(5) => "the helper started but could not connect back to VibeCheckup".into(),
         _ => "the helper ended before it connected".into(),
     }
 }
 
+/// The helper Windows started connected, but its exe could not be checked through the handle
+/// the launch gave back.
+pub fn unchecked_helper() -> String {
+    "Windows started the helper, but VibeCheckup could not check that it is VibeCheckup, so it was closed and no disk was read; if you typed another account's password, sign in as that administrator".into()
+}
+
+/// The alarm for a process on the helper's pipe that is not the one VibeCheckup started.
+pub const STRANGER: &str = "something else connected to the helper's pipe: it was closed";
+
 /// The helper's whole life (`VibeCheckup.exe --helper <job> <pipe>`): the exit code.
 /// 0 done, 2 bad arguments or a job not in the table, 3 not elevated, 4 the hard limit,
-/// 5 the pipe or its server was wrong (or no valid request came).
+/// 5 the pipe or its server was wrong (or no valid request came), 6 (`EXIT_NO_REACH`) the app's
+/// process could not be opened to check it (another account's administrator, kept out).
 #[cfg(windows)]
 pub fn run(args: &[String]) -> i32 {
     let Some((job, pipe)) = parse_args(args) else { return 2 };
@@ -911,7 +1081,10 @@ pub fn run(args: &[String]) -> i32 {
         // SAFETY: ends this process; the OS closes every handle with it.
         unsafe { windows_sys::Win32::System::Threading::ExitProcess(4) };
     });
-    let Some(client) = connect(&pipe) else { return 5 };
+    let client = match connect(&pipe) {
+        Ok(c) => c,
+        Err(code) => return code as i32,
+    };
     if !client.send(&Msg::Hello { pid: std::process::id() }) {
         return 5;
     }
