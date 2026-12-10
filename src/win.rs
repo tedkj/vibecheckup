@@ -297,7 +297,7 @@ pub fn reg_values(root: Root, key: &str, max: usize) -> Result<Vec<(String, u32,
     Ok(out)
 }
 
-/// A System32 DLL loaded for one use (never from the exe's folder: LINK-1), freed on drop.
+/// A System32 DLL loaded for one use (never from the exe's folder), freed on drop.
 pub struct Library(windows_sys::Win32::Foundation::HMODULE);
 
 impl Library {

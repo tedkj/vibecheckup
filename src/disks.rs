@@ -471,7 +471,7 @@ pub fn helper_job(send: &dyn Fn(crate::helper::Msg) -> bool) {
 }
 
 /// The admin check's pages read in THIS process, for the command line in a shell the person has
-/// already elevated (LOOSEN Q5, 2026-11-26): `helper_job` itself, with this process's own token
+/// already elevated: `helper_job` itself, with this process's own token
 /// opening the disks, its messages collected as the window collects the helper's
 /// (`collect_pages`). No relaunch, no pipe, no prompt: called only when the token is elevated;
 /// unelevated every disk opens refused, which `collect_pages` keeps as the job's own "could not

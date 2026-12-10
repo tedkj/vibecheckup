@@ -441,7 +441,7 @@ pub fn eval(r: &Win11Read, f: &Facts, list: &CpuList) -> Section {
             g.add(t("TPM"), t("2.0"));
         }
         Ok(Some(v)) => {
-            // The version as read, in the finding as in the row (FEC6).
+            // The version as read, in the finding as in the row.
             let version = if *v == 1 { "1.2".to_string() } else { v.to_string() };
             g.add(t("TPM"), tf("version {0}: 2.0 needed", vec![raw(version.clone())]));
             fails.push(Finding::new(Level::Warn, tf("The TPM is version {0}; Windows 11 needs 2.0.", vec![raw(version)])));
@@ -505,8 +505,8 @@ pub fn eval(r: &Win11Read, f: &Facts, list: &CpuList) -> Section {
             fails.push(Finding::new(Level::Warn, t("The processor lacks instructions Windows 11 24H2 and later need (SSE4.2, POPCNT).")));
         }
     }
-    // Memory, disk, 64-bit. One that could not be read is unknown, as above: never passed
-    // (FEC6).
+    // Memory, disk, 64-bit. One that could not be read is unknown, as above: never
+    // passed.
     const GIB4: u64 = 4 * 1024 * 1024 * 1024;
     match f.memory {
         Some(m) => {

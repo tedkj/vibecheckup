@@ -2,7 +2,7 @@
 //! (contract 2, the same in every VibeWare app), a console program beside the window's exe. It
 //! answers with exactly one JSON document on stdout and an exit code, and does nothing else: no
 //! window, dialog, tray, elevation, release-list check or settings write. (The window's own
-//! `cli.rs` is the window exe's argument rule; this module is the companion's, family rule F5.)
+//! `cli.rs` is the window exe's argument rule; this module is the companion's.)
 //!
 //! VibeCheckup's command line only reads: `check` runs the window's eight reads (`summary::read`
 //! and the rest, each on a thread of its own, as the window's run does), judges them with the
@@ -14,7 +14,7 @@
 //! itself (`disks::health_in_process`, the job the window's elevated copy runs) is a ninth read
 //! in this process, under the same deadline, judged by the window's own `storage::eval`. The
 //! command line never raises itself, never starts the window's elevated copy and never talks to
-//! it; unelevated each disk says whether it could use the admin check, as before (LOOSEN Q5,
+//! it; unelevated each disk says whether it could use the admin check, as before (the owner's direction,
 //! 2026-11-26: what the extra rights read goes only to stdout and the files the caller named).
 //! `--text` writes the window's Copy report text (`report::text`), masked as the page is.
 //!
@@ -66,7 +66,7 @@ pub const INTERNAL: &str = "Something went wrong inside VibeCheckup; this is a b
 /// What stands where personal data was withheld, in the JSON and on the report page.
 pub const WITHHELD: &str = "(withheld)";
 /// The longest `--customer`, the window's own (`report::html` cuts the name at 120 after its
-/// cleaning; LOOSEN row 2: cleaned and cut as the window's page does, never refused).
+/// cleaning; cleaned and cut as the window's page does, never refused).
 pub const CUSTOMER_MAX: usize = 120;
 /// The longest key or value of a detail field in the JSON, in characters (the window's own
 /// cleaning caps outside text at 400 already).
@@ -184,7 +184,7 @@ pub static APP: core::App = core::App {
 
 /// The eight reads (`summary::read` and the rest): the real ones, or a script in the tests. A
 /// read is a plain function of the PC. The ninth, `admin`, is the window's admin disk job run in
-/// this process; `check` asks it only when the token is ALREADY elevated (F6 as loosened: never a
+/// this process; `check` asks it only when the token is ALREADY elevated (never a
 /// prompt, never the window's elevated copy).
 #[derive(Clone)]
 pub struct Reads {
@@ -201,7 +201,7 @@ pub struct Reads {
 
 impl Reads {
     /// This PC, read as the window reads it (but for the startup folders and File History's
-    /// Config1.xml: judged by the path guard first, B-Checkup-1/2).
+    /// Config1.xml: judged by the path guard first).
     pub fn system() -> Reads {
         Reads {
             summary: Arc::new(crate::summary::read),
@@ -387,7 +387,7 @@ pub fn tech_line(prefs: &std::path::Path) -> String {
 /// redirected to a share) is left out of `Protected`, which opens what it holds, so checking an
 /// output never contacts it; an output inside it is refused by its TEXT only (core's
 /// `off_pc_refusal`, `own_folder`), so a session connected to that server cannot replace the
-/// window's settings through `--out` (F16). With the system folders protected (an elevated or
+/// window's settings through `--out`. With the system folders protected (an elevated or
 /// unreadable token) the guard fetches Windows, Program Files and the Startup folders unverified
 /// and compares one off this PC by its text; VibeCheckup's own addition: a Startup folder off this
 /// PC (fetched by `fetch`, unverified) is ALSO put in the second value, so an output there meets
@@ -835,7 +835,7 @@ fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize, usize) {
 }
 
 /// The JSON's view of a section: the window's own judgement, but for the "Admin check" group's
-/// note, which tells a person how to start the window (F2: no sentence tells anyone what to do).
+/// note, which tells a person how to start the window (no sentence tells anyone what to do).
 /// The group itself is there only when the admin job ran (elevated); unelevated `NotAvailable`
 /// leaves it out already.
 fn without_window_note(mut s: Section) -> Section {
@@ -847,7 +847,7 @@ fn without_window_note(mut s: Section) -> Section {
     s
 }
 
-/// One or a few plain sentences in VibeCheckup's own words (F3): the overall line, which sections
+/// One or a few plain sentences in VibeCheckup's own words: the overall line, which sections
 /// need a look, which did not answer, and how many disks' health was not read (`admin_disks`), of
 /// them `not_opened` the admin job matched and could not open. Never a finding's text: those
 /// carry the PC's own names, and are in `sections` as data.
@@ -891,7 +891,7 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
     let admin_read = s.admin_read && a.sections.contains(&Sec::Storage);
     let answers = read_all(&s.reads, &needed(&a.sections), admin_read, s.deadline);
     let now = (s.now)();
-    // The JSON: unelevated no admin check to run here (F2: no sentence names a button); elevated
+    // The JSON: unelevated no admin check to run here (no sentence names a button); elevated
     // the job's own answer, judged as the window judges it after its Check disk health.
     let json_admin = answers.admin.clone().unwrap_or(Admin::NotAvailable);
     let judged: Vec<(Section, bool)> = sections(&answers, &a.sections, now, &s.local, &json_admin).into_iter().map(|(x, late)| (without_window_note(x), late)).collect();

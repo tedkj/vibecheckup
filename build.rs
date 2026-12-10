@@ -68,7 +68,7 @@ END
     let out_cli = out_dir.join("cli.rc");
     std::fs::write(&out_cli, rc("VibeCheckup command line", "VibeCheckup-cli", "VibeCheckup-cli.exe")).unwrap();
     println!("cargo:rerun-if-changed=assets");
-    // LINK-1 (VibeLink): the loader takes the exe's static imports from System32 only, never from
+    // As in VibeLink: the loader takes the exe's static imports from System32 only, never from
     // the exe's own folder (per-user install, or a USB stick anyone holding it can write), which
     // the elevated disk-health helper also starts from. LOAD_LIBRARY_SEARCH_SYSTEM32;
     // tests/pe.rs checks the load config carries it.

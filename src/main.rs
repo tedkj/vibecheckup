@@ -7,12 +7,12 @@ use vibecheckup::host;
 
 /// The real release-list fetcher (WinHTTP), the exe's alone: it is in no test build, not the
 /// lib's, not the integration tests', not this exe's own unit tests', so no test can go online
-/// (review RAB-2; tests/pe.rs checks this line).
+/// (tests/pe.rs checks this line).
 #[cfg(not(test))]
 mod net;
 
 fn main() -> Result<(), slint::PlatformError> {
-    // LINK-1 (VibeLink), first of all: every DLL loaded from here on comes from System32, never
+    // As in VibeLink, first of all: every DLL loaded from here on comes from System32, never
     // from the exe's own folder (a per-user install folder, or a USB stick anyone holding it can
     // write; the elevated helper is this exe). The static imports are covered by the link flag
     // /DEPENDENTLOADFLAG:0x800 (build.rs).
@@ -22,7 +22,7 @@ fn main() -> Result<(), slint::PlatformError> {
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     // No Windows "No Disk" box: reading the volumes touches an empty card reader, and the error
-    // comes back to the code instead (review fix-popup).
+    // comes back to the code instead.
     // SAFETY: a process-wide setting with a valid flag, the bits already set kept.
     unsafe {
         use windows_sys::Win32::System::Diagnostics::Debug::{GetErrorMode, SEM_FAILCRITICALERRORS, SetErrorMode};
@@ -48,13 +48,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut place = vibecheckup::portable::place();
     // Live checks and measurements only: the app's folders in a place of the developer's choosing,
     // so nothing touches the real profile. Never in a shipped build. The place's own folders are
-    // overridden, so no copy of the real ones goes on past the probe (review RRF-2).
+    // overridden, so no copy of the real ones goes on past the probe.
     #[cfg(feature = "dev-hooks")]
     if let Some(home) = std::env::var_os("VIBECHECKUP_DEV_HOME").map(std::path::PathBuf::from) {
         place.paths = vibecheckup::host::Paths { config: home.join("config"), local_data: home.join("local") };
     }
     // The probe hands back the value it was asked about, and `main` goes on with that one only: the
-    // old binding is gone (`dev_probe`, review RRF-2).
+    // old binding is gone (`dev_probe`).
     #[cfg(feature = "dev-hooks")]
     let place = dev_probe(place);
     let file = place.paths.config.join("prefs.json");
@@ -74,7 +74,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     // The window opens at its preferred size; on a small or highly scaled screen that runs past
     // the taskbar, so the first window event once it is on screen fits it into the monitor's work
-    // area (X15A11Y-3), once (a start minimized waits until the window is restored).
+    // area, once (a start minimized waits until the window is restored).
     let fitted = std::cell::Cell::new(false);
     ui.window().on_winit_window_event(move |window, _event| {
         if !fitted.get() && window.with_winit_window(hwnd_of).flatten().and_then(host::fit_to_work_area).is_some() {
@@ -96,7 +96,7 @@ fn hwnd_of(w: &slint::winit_030::winit::window::Window) -> Option<isize> {
     }
 }
 
-/// Live checks only (review RRE-5, RRF-2): with VIBECHECKUP_DEV_PROBE set, `main` writes the
+/// Live checks only: with VIBECHECKUP_DEV_PROBE set, `main` writes the
 /// app's data folders, one a line on stdout, and ends (exit 0) right after the dev home, before
 /// any of them is used and before any window. Else it hands back the value it was given,
 /// unchanged, and `main` goes on with it (`let place = dev_probe(place);`), so the folders the

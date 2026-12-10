@@ -492,7 +492,7 @@ mod sys {
     }
 
     /// The path the elevated helper is started from: this exe's final path on its volume
-    /// (VibeLink R-LINK-1). The elevated token is another logon session with its own drive
+    /// (as in VibeLink). The elevated token is another logon session with its own drive
     /// letters, so a subst or mapped letter the app was started through does not exist there.
     pub fn launch_path() -> Option<Vec<u16>> {
         own_exe().map(|p| launch_path_of(&p))
@@ -1025,7 +1025,7 @@ mod sys {
             if unsafe { GetNamedPipeServerProcessId(h, &mut server) } == 0 {
                 return Err(5);
             }
-            // The helper checks a real path of its own (R-LINK-1: started from the final path).
+            // The helper checks a real path of its own (started from the final path).
             let mine = launch_path().ok_or(5u32)?;
             let theirs = image_of(server).ok_or(EXIT_NO_REACH)?;
             return if same_file(&mine, &theirs) { Ok(c) } else { Err(5) };

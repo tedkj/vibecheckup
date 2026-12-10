@@ -20,7 +20,7 @@ pub struct OneDrive {
 pub struct FileHistory {
     pub configured: bool,
     /// Whether it is set up is not known (`configured` is then false): Config1.xml is there but
-    /// could not be opened or read in full (RIB-4), it is larger than any File History writes
+    /// could not be opened or read in full, it is larger than any File History writes
     /// (over `FH_CONFIG_MAX`), or the local app data folder it lives in is not known (RSA-6).
     pub unknown: bool,
     pub target: Option<String>,
@@ -73,13 +73,13 @@ impl BackupRead {
     }
 }
 
-/// The largest Config1.xml read (IN-VibeCheckup-1): File History writes a few KiB.
+/// The largest Config1.xml read: File History writes a few KiB.
 pub const FH_CONFIG_MAX: u64 = 1024 * 1024;
 
 /// File History's configuration file at `path` (user-writable), read at most FH_CONFIG_MAX
 /// bytes and one more: missing (NotFound, the file or its folder) is not set up; any other
 /// open or read error (denied, a sharing violation, a failed read) and a larger file are
-/// unknown (RIB-4), and so is no path at all (the local app data folder not known: nothing was
+/// unknown, and so is no path at all (the local app data folder not known: nothing was
 /// looked at, RSA-6); else set up with its target. The service state is not read here.
 pub fn file_history_at(path: Option<&Path>) -> FileHistory {
     use std::io::Read;
