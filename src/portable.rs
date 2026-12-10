@@ -29,7 +29,8 @@ pub enum Why {
 #[derive(Clone, Debug)]
 pub struct Place {
     pub portable: Option<Why>,
-    /// The volume is write-protected: settings stay in memory (portable only).
+    /// The volume is write-protected, or the data folder is a link: settings stay in memory
+    /// (portable only).
     pub read_only: bool,
     pub paths: Paths,
     /// The data folder (portable only): what the Portable chip's tooltip shows.
@@ -103,9 +104,19 @@ pub fn place_of_with(exe: &Path, profile: fn() -> Paths) -> Place {
     let Some(dir) = exe.parent() else { return installed() };
     let (drive_type, bus, read_only) = volume_facts(dir);
     match decide(has_marker(dir), drive_type, bus) {
-        Some(why) => Place::portable(dir, why, read_only),
+        // A data folder that is a link is never written through: read-only, as a locked stick.
+        Some(why) => Place::portable(dir, why, read_only || data_root_is_link(dir)),
         None => installed(),
     }
+}
+
+/// Whether `<dir>\VibeCheckup-data` is a link (a junction or a symbolic link). Anyone holding the
+/// stick could plant one to send the settings into another folder, so the window then keeps
+/// them in memory instead.
+pub fn data_root_is_link(dir: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    std::fs::symlink_metadata(dir.join(DATA_DIR)).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
 }
 
 /// The drive type, the bus type of the volume's disk, and whether the volume is write-protected,
