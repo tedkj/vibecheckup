@@ -159,8 +159,7 @@ the same for every VibeWare app. Not every app uses every part of it.
 Get the installer from [Releases](https://github.com/tedkj/vibecheckup/releases), or from
 [getvibeware.com](https://getvibeware.com). It installs for your user only, without admin rights.
 The installer, the app, its command line and its uninstaller are code signed by "Open Source Developer Ted Kenneth
-Johansen" (right-click the file, Properties › Digital Signatures). The certificate is new, so
-Windows SmartScreen may still warn before it runs. Compare the installer's SHA-256 with the one in
+Johansen" (right-click the file, Properties › Digital Signatures). Compare the installer's SHA-256 with the one in
 `SHA256SUMS.txt` on the release page:
 
 ```powershell
