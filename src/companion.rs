@@ -257,7 +257,7 @@ pub struct Services {
     pub write: Box<core::Writer>,
     /// What is at a path now (`cli_guard::probe`), asked only of a path the path rule took.
     pub probe: Box<dyn Fn(&Checked) -> Probe>,
-    /// The app's own folders (`folders`), which nothing is written into.
+    /// The app's own folders (`folders`), and the other place's, which nothing is written into.
     pub own: Vec<PathBuf>,
     /// Whether the companion's token is elevated (`cli_guard::elevation`); None: unreadable.
     pub elevated: Option<bool>,
@@ -273,7 +273,7 @@ pub struct Services {
 
 impl Services {
     pub fn real() -> Services {
-        let p = folders();
+        let (p, also) = folders();
         let prefs = p.config.join("prefs.json");
         #[allow(unused_mut)]
         let mut reads = Reads::system();
@@ -300,7 +300,7 @@ impl Services {
             tech: Box::new(move || tech_line(&prefs)),
             write: Box::new(guard::write_output),
             probe: Box::new(guard::probe),
-            own: vec![p.config, p.local_data],
+            own: [vec![p.config, p.local_data], also].concat(),
             elevated: guard::elevation(),
             admin_read,
             protect_system: guard::elevation() != Some(false),
@@ -355,20 +355,36 @@ impl Places for Services {
 /// The app's own folders, as the window has them: portable (beside the exe, `portable::place_of`
 /// for this exe's folder, which is the window's) or the profile's (`host::paths_unverified`), or a dev
 /// home's in a dev-hooks build with VIBECHECKUP_DEV_HOME set, as the window's `main` takes it.
-/// The command line writes nothing there and reads only prefs.json's technician line.
-pub fn folders() -> crate::host::Paths {
+/// The command line writes nothing there and reads only prefs.json's technician line. With them
+/// the other place's folders, which no output goes into either: the profile's for a portable copy,
+/// `VibeCheckup-data` beside the exe for an installed one; none for a dev home.
+pub fn folders() -> (crate::host::Paths, Vec<PathBuf>) {
     let exe = crate::portable::final_path(&std::env::current_exe().unwrap_or_default());
-    #[allow(unused_mut)]
     // The profile's folders fetched without Windows opening them (`host::paths_unverified`): a
     // profile redirected to a share is never contacted by any command; its text is judged where
     // it is used (`protected_with`, `tech_line`).
-    let mut p = crate::portable::place_of_with(&exe, crate::host::paths_unverified).paths;
+    let place = crate::portable::place_of_with(&exe, crate::host::paths_unverified);
+    #[allow(unused_mut)]
+    let mut also = match (&place.portable, exe.parent()) {
+        (Some(_), _) => {
+            let p = crate::host::paths_unverified();
+            vec![p.config, p.local_data]
+        }
+        (None, Some(dir)) => {
+            let data = dir.join(crate::portable::DATA_DIR);
+            vec![data.join("config"), data.join("local")]
+        }
+        (None, None) => Vec::new(),
+    };
+    #[allow(unused_mut)]
+    let mut p = place.paths;
     // Live checks only: a dev home stands in for the app's folders. Never in a shipped build.
     #[cfg(feature = "dev-hooks")]
     if let Some(home) = std::env::var_os("VIBECHECKUP_DEV_HOME").map(PathBuf::from) {
         p = crate::host::Paths { config: home.join("config"), local_data: home.join("local") };
+        also = Vec::new();
     }
-    p
+    (p, also)
 }
 
 /// The technician line from prefs.json (`Prefs::tech_line`, after the window's own
