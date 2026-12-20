@@ -68,6 +68,8 @@ pub fn eval(r: &ProtectionRead) -> Section {
     let mut g = Group::new(t("BitLocker"));
     let mut encrypted: Vec<String> = Vec::new();
     let mut waiting = false;
+    // A volume (or BitLocker as a whole) that could not be read: never "not encrypted".
+    let mut unread = false;
     match &r.bitlocker {
         Ok(None) => {
             g.add(t("BitLocker"), t("this Windows cannot encrypt"));
@@ -76,6 +78,7 @@ pub fn eval(r: &ProtectionRead) -> Section {
             for v in vols {
                 let words = match &v.value {
                     Err(e) => {
+                        unread = true;
                         s.find(Finding::new(Level::Unknown, tf("Whether {0} is encrypted could not be read.", vec![raw(v.root.clone())])));
                         tf("could not be read ({0})", vec![raw(e.clone())])
                     }
@@ -106,6 +109,7 @@ pub fn eval(r: &ProtectionRead) -> Section {
                                 t("waiting for activation (encrypted, key not protected yet)")
                             }
                             Protection::Other(n) => {
+                                unread = true;
                                 s.find(Finding::new(Level::Unknown, tf("BitLocker on {0} says something VibeCheckup does not know (value {1}).", vec![raw(v.root.clone()), raw(n.to_string())])));
                                 tf("unknown (value {0})", vec![raw(n.to_string())])
                             }
@@ -120,6 +124,7 @@ pub fn eval(r: &ProtectionRead) -> Section {
             }
         }
         Err(e) => {
+            unread = true;
             g.add(t("BitLocker"), tf("could not be read ({0})", vec![raw(e.clone())]));
             s.find(Finding::new(Level::Unknown, t("Whether the disks are encrypted could not be read.")));
         }
@@ -204,6 +209,8 @@ pub fn eval(r: &ProtectionRead) -> Section {
         t("encrypted")
     } else if waiting {
         t("not protected yet")
+    } else if unread {
+        t("unknown")
     } else {
         t("not encrypted")
     };
