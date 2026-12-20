@@ -168,8 +168,10 @@ pub static APP: core::App = core::App {
     internal: INTERNAL,
     servers: "with no drive letter mapped to it",
     commands: &[core::HELP, core::VERSION, CHECK],
-    // A check cut off by its own deadline; every other word VibeCheckup says is core's.
-    states: &["time_limit"],
+    // Core's link: check --html refuses a portable data folder that is a link, a read word help
+    // leaves out for an app that reads no input file unless it is named here. Then VibeCheckup's
+    // own: a check cut off by its own deadline.
+    states: &["link", "time_limit"],
     notes: &[
         "Read-only: VibeCheckup's command line never changes anything on the PC but the --out, --html and --text files. It never opens a window, dialog or tray icon, never asks for administrator rights (an elevated shell's rights are used for the disk health read only, never gained) and never changes the window's settings; for --html it reads the technician line from those settings, never changing them.",
         "Network: the check contacts no other machine; --out, --html and --text may name a mapped network drive. It reads this PC only (firmware tables, the registry, the disks and volumes, the System event log, Windows Security); no update, release-list or online check.",
