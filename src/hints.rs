@@ -18,7 +18,8 @@ pub enum Place {
 pub struct StartupRead {
     pub entries: Vec<(Place, String)>,
     pub approved: Vec<(Place, String, u8)>,
-    /// A place that could not be read (counted as unknown, never as none).
+    /// A place that could not be read (never counted as none: the count says "at least", with a
+    /// hint, `windows::eval`).
     pub unreadable: u32,
     /// The command line's route only (`read_with(true)`): a startup folder that was not looked at
     /// because the path guard refused it (a share, a symbolic link, a junction onto anything but

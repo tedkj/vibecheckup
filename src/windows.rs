@@ -147,7 +147,8 @@ pub fn eval(r: &WindowsRead, today: Ymd, now: i64, local: &dyn Fn(i64) -> Stamp)
         g.mono(t("Files to replace at the next restart"), int(n as u32));
     }
     let startup = crate::hints::count(&r.startup);
-    g.mono(t("Programs that start with Windows"), int(startup as u32));
+    // A place that could not be read makes the count a lower bound, never an exact number.
+    g.mono(t("Programs that start with Windows"), if r.startup.unreadable > 0 { tf("at least {0}", vec![int(startup as u32)]) } else { int(startup as u32) });
     s.groups.push(g);
     // Findings, most important first.
     if support.level != Level::Ok {
@@ -183,6 +184,11 @@ pub fn eval(r: &WindowsRead, today: Ymd, now: i64, local: &dyn Fn(i64) -> Stamp)
             "Your startup folder was not looked at ({0}), so the programs in it are not counted."
         };
         s.find(Finding::new(Level::Info, tf(say, vec![raw(*word)])));
+    }
+    // A place that could not be read (a Run key, or a startup folder the listing failed on; the
+    // refused folders are said above): a hint, as they are.
+    if r.startup.unreadable as usize > r.startup.refused.len() {
+        s.find(Finding::new(Level::Info, t("A place programs start from could not be read, so the programs in it are not counted.")));
     }
     // The plain line when all is well: the name and its support date.
     if support.level == Level::Ok {
