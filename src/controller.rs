@@ -735,6 +735,12 @@ impl App {
         self.st.borrow().run.checked.is_some()
     }
 
+    /// Whether a report can be made now: every section answered and no admin check running, so a
+    /// saved or copied report never says a check is still running.
+    pub fn report_ready(&self) -> bool {
+        self.answered() && !matches!(self.st.borrow().admin, Admin::Running)
+    }
+
     // ---------- the window ----------
 
     /// Put the state into the window: rows, verdict, detail, bar, status.
@@ -818,8 +824,8 @@ impl App {
         let st = self.st.borrow();
         let all = st.run.checked.is_some();
         ui.set_running(!all);
-        ui.set_has_report(all);
         let admin_running = matches!(st.admin, Admin::Running);
+        ui.set_has_report(all && !admin_running);
         ui.set_admin_running(admin_running);
         let disks = st.run.storage.as_ref().and_then(|x| x.disks.as_ref().ok());
         let needs = disks.is_some_and(|d| d.iter().any(crate::storage::needs_admin));
@@ -1044,7 +1050,7 @@ impl App {
     }
 
     fn copy_report(&self) -> bool {
-        if !self.answered() {
+        if !self.report_ready() {
             return false;
         }
         let ok = (self.svc.copy)(&self.report_text());
@@ -1055,7 +1061,7 @@ impl App {
     }
 
     fn save_report(&self) {
-        if !self.answered() {
+        if !self.report_ready() {
             return;
         }
         let tech = self.st.borrow().prefs.tech_line();
