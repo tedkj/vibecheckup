@@ -45,6 +45,8 @@ installed. It is written in Rust with a native Slint interface, with no browser 
   card, and it keeps its settings in a `VibeCheckup-data` folder next to the exe and writes
   nothing to the PC, apart from the reports you save. Windows itself still records that a
   program ran and which folders its file dialogs visited; VibeCheckup doesn't try to clean that.
+  A copy on the drive that holds Windows or your AppData folder is never taken for a stick: only
+  a file named portable makes it portable.
 - **Reports** go only where you save them.
 
 ## What it connects to

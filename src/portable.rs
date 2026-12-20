@@ -3,6 +3,10 @@
 //! name does not count) sits next to the exe, or the exe's volume is removable: `GetDriveTypeW`
 //! says `DRIVE_REMOVABLE`, or the volume's disk reports a USB, SD or MMC bus (USB SSD sticks call
 //! themselves fixed). The exe's path is its final path (a subst letter or junction resolved).
+//! The PC's own disk is never a stick: the volume that holds the Windows folder, or this user's
+//! Local AppData folder, is not removable whatever its drive type or bus says (a laptop's
+//! built-in eMMC storage, Windows started from a USB disk), so a copy there is portable only
+//! with the `portable` file. The window and the command line ask the same function.
 //!
 //! Portable: settings in `<exe folder>\VibeCheckup-data\config\`, local state in
 //! `<exe folder>\VibeCheckup-data\local\`, created on the first write; nothing goes to the
@@ -55,11 +59,14 @@ pub const BUS_USB: u8 = 0x07;
 pub const BUS_SD: u8 = 0x0C;
 pub const BUS_MMC: u8 = 0x0D;
 
-/// The rule, pure: the marker wins, then a removable drive, then the bus.
-pub fn decide(marker: bool, drive_type: u32, bus: Option<u8>) -> Option<Why> {
+/// The rule, pure: the marker wins; then the PC's own volume (`pc_own`, `is_pc_volume`) is never
+/// a stick, whatever its drive type or bus says; then a removable drive, then the bus.
+pub fn decide(marker: bool, pc_own: bool, drive_type: u32, bus: Option<u8>) -> Option<Why> {
     const DRIVE_REMOVABLE: u32 = 2;
     if marker {
         Some(Why::Marker)
+    } else if pc_own {
+        None
     } else if drive_type == DRIVE_REMOVABLE {
         Some(Why::Removable)
     } else {
@@ -102,8 +109,8 @@ pub fn place_of(exe: &Path) -> Place {
 pub fn place_of_with(exe: &Path, profile: fn() -> Paths) -> Place {
     let installed = || Place { portable: None, read_only: false, paths: profile(), data_dir: None };
     let Some(dir) = exe.parent() else { return installed() };
-    let (drive_type, bus, read_only) = volume_facts(dir);
-    match decide(has_marker(dir), drive_type, bus) {
+    let (drive_type, bus, read_only, pc_own) = volume_facts(dir);
+    match decide(has_marker(dir), pc_own, drive_type, bus) {
         // A data folder that is a link is never written through: read-only, as a locked stick.
         Some(why) => Place::portable(dir, why, read_only || data_root_is_link(dir)),
         None => installed(),
@@ -119,37 +126,95 @@ pub fn data_root_is_link(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir.join(DATA_DIR)).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
 }
 
-/// The drive type, the bus type of the volume's disk, and whether the volume is write-protected,
-/// for the volume holding `dir`. Queried with no access rights; anything unknown is "fixed, no
-/// bus, writable" (the installed behaviour).
+/// The volume's own name (`\\?\Volume{...}\`, without the NUL) for a NUL-terminated root: the
+/// same volume has the same name by whatever letter or folder it is reached.
 #[cfg(windows)]
-fn volume_facts(dir: &Path) -> (u32, Option<u8>, bool) {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
-    let w = crate::host::wide_path(dir);
+fn volume_name(root: &[u16]) -> Option<Vec<u16>> {
+    let mut name = vec![0u16; 64];
+    // SAFETY: a NUL-terminated root, a 50+ unit buffer as the call asks.
+    if unsafe { windows_sys::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), name.len() as u32) } == 0 {
+        return None;
+    }
+    let n = name.iter().position(|&c| c == 0)?;
+    name.truncate(n);
+    (n > 0).then_some(name)
+}
+
+/// The volume root (`C:\`, or a folder a volume is mounted in) a path is on, NUL-terminated.
+#[cfg(windows)]
+fn volume_root(path: &Path) -> Option<Vec<u16>> {
+    let w = crate::host::wide_path(path);
     let mut root = vec![0u16; 1024];
     // SAFETY: NUL-terminated input, a buffer and its length in units.
-    if unsafe { GetVolumePathNameW(w.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
-        return (0, None, false);
+    if unsafe { windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW(w.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+        return None;
     }
-    let root_len = root.iter().position(|&c| c == 0).unwrap_or(0);
-    let root = &root[..=root_len];
+    let n = root.iter().position(|&c| c == 0).unwrap_or(0);
+    root.truncate(n + 1);
+    Some(root)
+}
+
+/// The names of the PC's own volumes: the one with the Windows folder and the one with this
+/// user's Local AppData folder, read once. A name that cannot be read is None. A Local AppData
+/// kept on a server (a share, or a mapped network drive) is not asked about: nothing here
+/// contacts a server.
+#[cfg(windows)]
+fn pc_volumes() -> &'static [Option<Vec<u16>>] {
+    static OWN: std::sync::OnceLock<Vec<Option<Vec<u16>>>> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| {
+        let local = crate::host::known_folder_unverified(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData).filter(|p| on_a_local_letter(p));
+        [crate::host::windows_dir(false), local].iter().map(|p| p.as_deref().and_then(volume_root).and_then(|r| volume_name(&r))).collect()
+    })
+}
+
+/// A path that starts with a drive letter Windows does not call a network drive.
+#[cfg(windows)]
+fn on_a_local_letter(p: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let u: Vec<u16> = p.as_os_str().encode_wide().take(3).collect();
+    if u.len() < 3 || !(u[0] < 128 && (u[0] as u8).is_ascii_alphabetic()) || u[1] != b':' as u16 || u[2] != b'\\' as u16 {
+        return false;
+    }
+    let root = [u[0], u[1], u[2], 0];
+    // SAFETY: a NUL-terminated drive root. DRIVE_REMOTE is told from this PC's own table.
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) != 4 }
+}
+
+/// Whether a volume is one of the PC's own, by name, pure. The PC's own disk is never a stick,
+/// whatever its drive type or bus says: a laptop's built-in eMMC storage reports the bus of a
+/// card, and Windows started from a USB disk reports USB. A name that could not be read matches
+/// nothing.
+pub fn is_pc_volume(volume: Option<&[u16]>, pc: &[Option<Vec<u16>>]) -> bool {
+    let same = |a: &[u16], b: &[u16]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y || (*x < 128 && *y < 128 && (*x as u8).eq_ignore_ascii_case(&(*y as u8))));
+    volume.is_some_and(|v| !v.is_empty() && pc.iter().flatten().any(|own| same(v, own)))
+}
+
+/// The drive type, the bus type of the volume's disk, whether the volume is write-protected, and
+/// whether it is one of the PC's own volumes (`is_pc_volume`, asked before the drive type and the
+/// bus count), for the volume holding `dir`. Queried with no access rights; anything unknown is
+/// "fixed, no bus, writable, not the PC's own" (the installed behaviour).
+#[cfg(windows)]
+fn volume_facts(dir: &Path) -> (u32, Option<u8>, bool, bool) {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW};
+    let Some(root) = volume_root(dir) else { return (0, None, false, false) };
+    let name = volume_name(&root);
+    let pc_own = is_pc_volume(name.as_deref(), pc_volumes());
     // SAFETY: a NUL-terminated root path.
     let drive_type = unsafe { GetDriveTypeW(root.as_ptr()) };
     let mut flags = 0u32;
     // SAFETY: a root path; only the flags are asked for.
     let read_only = unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), &mut flags, std::ptr::null_mut(), 0) } != 0
         && flags & 0x0008_0000 /* FILE_READ_ONLY_VOLUME */ != 0;
-    // The volume's device: `\\?\Volume{…}` (no trailing backslash) opened with no access.
-    let mut vol = vec![0u16; 64];
-    // SAFETY: a NUL-terminated root, a 50+ unit buffer as the call asks.
-    let bus = if unsafe { GetVolumeNameForVolumeMountPointW(root.as_ptr(), vol.as_mut_ptr(), vol.len() as u32) } != 0 {
-        let n = vol.iter().position(|&c| c == 0).unwrap_or(0);
-        let dev = if n > 0 && vol[n - 1] == b'\\' as u16 { &vol[..n - 1] } else { &vol[..n] };
-        crate::win::open_device(dev, 0).ok().and_then(|h| crate::disks::device_descriptor(&h).ok()).map(|d| d.bus)
-    } else {
-        None
+    // The volume's device: `\\?\Volume{…}` (no trailing backslash) opened with no access. The
+    // PC's own volume is not asked: its bus decides nothing.
+    let bus = match &name {
+        Some(vol) if !pc_own => {
+            let dev = vol.strip_suffix(&[b'\\' as u16]).unwrap_or(vol.as_slice());
+            crate::win::open_device(dev, 0).ok().and_then(|h| crate::disks::device_descriptor(&h).ok()).map(|d| d.bus)
+        }
+        _ => None,
     };
-    (drive_type, bus, read_only)
+    (drive_type, bus, read_only, pc_own)
 }
 
 /// The exe's final path: a junction, symbolic link or subst drive on the way resolved (the
