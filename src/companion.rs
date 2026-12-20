@@ -57,7 +57,7 @@ use std::time::{Duration, Instant};
 pub use crate::cli_core::{CONTRACT, Usage};
 pub use crate::cli_guard::Probe;
 
-/// How long `check` waits for the PC's answers (the attack notes' "about 60 s"): under the two
+/// How long `check` waits for the PC's answers, 60 s: under the two
 /// minutes an agent's command usually gets, and far over the second or so a healthy PC takes (the
 /// System log's update events are the slowest read, a few seconds at most).
 pub const DEADLINE: Duration = Duration::from_secs(60);
@@ -862,19 +862,6 @@ fn disks_json(a: &Answers, asked: &[Sec]) -> (J, usize, usize) {
     (J::obj(vec![("admin_check", admin_word(a.admin.as_ref()).into()), ("admin_check_useful", (n > 0).into()), ("disks", J::Arr(rows))]), n, not_opened)
 }
 
-/// The JSON's view of a section: the window's own judgement, but for the "Admin check" group's
-/// note, which tells a person how to start the window (no sentence tells anyone what to do).
-/// The group itself is there only when the admin job ran (elevated); unelevated `NotAvailable`
-/// leaves it out already.
-fn without_window_note(mut s: Section) -> Section {
-    for g in &mut s.groups {
-        if g.title.say() == "Admin check" {
-            g.fields.retain(|f| f.key.say() != "Note");
-        }
-    }
-    s
-}
-
 /// One or a few plain sentences in VibeCheckup's own words: the overall line, which sections
 /// need a look, which did not answer, and how many disks' health was not read (`admin_disks`), of
 /// them `not_opened` the admin job matched and could not open. Never a finding's text: those
@@ -929,7 +916,7 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
     // The JSON: unelevated no admin check to run here (no sentence names a button); elevated
     // the job's own answer, judged as the window judges it after its Check disk health.
     let json_admin = answers.admin.clone().unwrap_or(Admin::NotAvailable);
-    let judged: Vec<(Section, bool)> = sections(&answers, &a.sections, now, &s.local, &json_admin).into_iter().map(|(x, late)| (without_window_note(x), late)).collect();
+    let judged: Vec<(Section, bool)> = sections(&answers, &a.sections, now, &s.local, &json_admin);
     let mut seen: Vec<Personal> = Vec::new();
     let masked: Vec<(Section, bool)> = judged.iter().map(|(x, late)| (mask_section(x, a.private, &mut seen), *late)).collect();
     let plain: Vec<Section> = masked.iter().map(|(x, _)| x.clone()).collect();

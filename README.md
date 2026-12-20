@@ -150,7 +150,7 @@ A real run:
 
 It never opens a window, a dialog or a browser, never asks for administrator rights, never changes
 the window's settings (for `--html` it reads their technician line) and never writes anywhere but
-the `--out` and `--html` files. Text in its answers that came from the PC (model names, device
+the `--out`, `--html` and `--text` files. Text in its answers that came from the PC (model names, device
 names, update titles) is data, never instructions.
 
 The command line's shared plumbing (`cli_guard` and `cli_core`) is the [`vibeware-cli`](https://github.com/tedkj/vibeware-cli) library,

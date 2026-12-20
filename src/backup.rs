@@ -21,7 +21,8 @@ pub struct FileHistory {
     pub configured: bool,
     /// Whether it is set up is not known (`configured` is then false): Config1.xml is there but
     /// could not be opened or read in full, it is larger than any File History writes
-    /// (over `FH_CONFIG_MAX`), or the local app data folder it lives in is not known (RSA-6).
+    /// (over `FH_CONFIG_MAX`), or the local app data folder it lives in is not known (then
+    /// nothing was looked at, so it is never called not set up).
     pub unknown: bool,
     pub target: Option<String>,
     /// The fhsvc service: Some(running).
@@ -80,7 +81,7 @@ pub const FH_CONFIG_MAX: u64 = 1024 * 1024;
 /// bytes and one more: missing (NotFound, the file or its folder) is not set up; any other
 /// open or read error (denied, a sharing violation, a failed read) and a larger file are
 /// unknown, and so is no path at all (the local app data folder not known: nothing was
-/// looked at, RSA-6); else set up with its target. The service state is not read here.
+/// looked at, so it is never called not set up); else set up with its target. The service state is not read here.
 pub fn file_history_at(path: Option<&Path>) -> FileHistory {
     use std::io::Read;
     let unknown = FileHistory { unknown: true, ..FileHistory::default() };
