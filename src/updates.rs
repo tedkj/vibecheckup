@@ -218,13 +218,15 @@ pub fn eval(r: &UpdatesRead, now: i64, local: &dyn Fn(i64) -> Stamp) -> (Vec<Fin
     }
     // No success in 45 days: a warning, but only when what was read reaches back that far. A
     // read cut short (the cap, or the log stopped answering) reaches back to its oldest event
-    // only, however deep the log is.
+    // only, however deep the log is. A whole read reaches back at least to its oldest event too,
+    // which is all there is to go on when the log's own oldest event could not be read.
     let day = 86_400;
     if newest.is_none_or(|e| now - e.time > 45 * day) {
-        let from = if cut { events.iter().map(|e| e.time).min() } else { r.oldest };
+        let read_from = events.iter().map(|e| e.time).min();
+        let from = if cut { read_from } else { r.oldest.into_iter().chain(read_from).min() };
         if from.is_some_and(|o| now - o >= 45 * day) {
             out.push(Finding::new(Level::Warn, t("Windows has not installed an update for 45 days.")).fix(Fix::RunUpdates));
-        } else if cut {
+        } else if cut || r.oldest.is_none() {
             out.push(Finding::new(Level::Unknown, t("The update history could not be read far enough back to tell whether Windows installed an update in the last 45 days.")));
         } else {
             out.push(Finding::new(Level::Unknown, t("No update was installed in what the event log keeps, and it does not reach back 45 days.")));
