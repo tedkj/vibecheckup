@@ -48,7 +48,7 @@ pub fn read_with(judged: bool) -> WindowsRead {
     let rename_ops = reg_raw(LM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations")
         .ok()
         .flatten()
-        .map(|(_, b)| crate::devices::multi_sz(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).len() / 2);
+        .map(|(_, b)| rename_ops(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()));
     WindowsRead {
         os,
         product_name: s("ProductName"),
@@ -61,6 +61,13 @@ pub fn read_with(judged: bool) -> WindowsRead {
         updates: crate::updates::read(),
         startup: crate::hints::read_with(judged),
     }
+}
+
+/// How many operations PendingFileRenameOperations holds: source and destination pairs, where a
+/// delete's destination is empty, so the empty strings count; the list ends at an empty source.
+pub fn rename_ops(units: &[u16]) -> usize {
+    let parts: Vec<&[u16]> = units.split(|&c| c == 0).collect();
+    parts.chunks(2).take_while(|p| !p[0].is_empty()).count()
 }
 
 /// `SLIsGenuineLocal` for Windows' application id (slwga.dll from System32: its home, not slc.dll).
