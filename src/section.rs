@@ -253,20 +253,22 @@ impl Section {
     /// The row's line: the worst finding that needs a look (the first of its level), else the
     /// summary.
     pub fn line(&self) -> Txt {
-        let worst = self.findings.iter().filter(|f| f.level >= Level::Unknown).max_by_key(|f| f.level);
-        match worst {
-            Some(w) => {
-                // The first finding of the worst level (max_by_key returns the last).
-                self.findings.iter().find(|f| f.level == w.level).map(|f| f.say.clone()).unwrap_or_else(|| self.summary.clone())
-            }
-            None => self.summary.clone(),
-        }
+        self.line_at().map(|i| self.findings[i].say.clone()).unwrap_or_else(|| self.summary.clone())
     }
 
-    /// The findings besides the line, worst first, then in order.
+    /// Which finding is the line: the first of the worst level that needs a look; None when the
+    /// line is the summary.
+    fn line_at(&self) -> Option<usize> {
+        let worst = self.findings.iter().map(|f| f.level).filter(|l| *l >= Level::Unknown).max()?;
+        self.findings.iter().position(|f| f.level == worst)
+    }
+
+    /// The findings besides the line, worst first, then in order. Only the one finding that is the
+    /// line is left out, so two with the same words (two disks of one model) are both counted and
+    /// both shown; when the line is the summary, a finding with its words is left out.
     pub fn others(&self) -> Vec<&Finding> {
-        let line = self.line();
-        let mut v: Vec<(usize, &Finding)> = self.findings.iter().enumerate().filter(|(_, f)| f.say != line).collect();
+        let at = self.line_at();
+        let mut v: Vec<(usize, &Finding)> = self.findings.iter().enumerate().filter(|(i, f)| if at.is_some() { at != Some(*i) } else { f.say != self.summary }).collect();
         v.sort_by_key(|(i, f)| (std::cmp::Reverse(f.level), *i));
         v.into_iter().map(|(_, f)| f).collect()
     }
