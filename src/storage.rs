@@ -206,7 +206,17 @@ fn disk_health(d: &DiskRead, model: &Txt, admin: &Admin) -> Option<Health> {
             }
             let parsed = if usb { smart::sat_data(&it.bytes) } else { smart::ata_data(&it.bytes) };
             return Some(match parsed {
-                Ok(attrs) => smart_health(model, &attrs, if predicted { smart::Status::Exceeded } else { status }, usb),
+                Ok(attrs) => {
+                    let mut hl = smart_health(model, &attrs, if predicted { smart::Status::Exceeded } else { status }, usb);
+                    // Clean read-error counters alone are not "looks healthy": the disk's own
+                    // threshold verdict (RETURN STATUS here, or its prediction asked unelevated)
+                    // must have said so too, for the attributes this app does not judge.
+                    if hl.level == Level::Ok && status == smart::Status::Unknown && !matches!(d.predict, Some(Ok(false))) {
+                        hl.level = Level::Unknown;
+                        hl.say = tf("{0}: no read errors reported, but the disk did not say whether its own health check passed.", vec![model.clone()]);
+                    }
+                    hl
+                }
                 Err(e) => or_failing(unknown(match e {
                     smart::Refused::Bridge => tf("{0}: the USB adapter does not pass health data through.", vec![model.clone()]),
                     smart::Refused::Aborted => tf("{0}: SMART is switched off on this disk, or it does not answer.", vec![model.clone()]),
