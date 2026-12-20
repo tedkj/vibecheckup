@@ -645,7 +645,8 @@ pub fn read_all(reads: &Reads, need: &[Sec], admin: bool, deadline: Duration) ->
 
 /// A section whose reads did not answer in time: unknown, with one finding that says so (so the
 /// overall line counts it, and the report page shows it as unknown, never as "Checking…").
-fn timed_out(id: Sec) -> Section {
+/// The window's run uses it too, for a read still out at the same deadline.
+pub(crate) fn timed_out(id: Sec) -> Section {
     let mut s = Section::new(id, t("This part of the check did not answer in time."));
     s.find(Finding::new(Level::Unknown, t("This part of the check did not answer within 60 seconds, so it is unknown.")));
     s

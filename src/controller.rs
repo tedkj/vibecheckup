@@ -4,7 +4,9 @@
 //!
 //! A run: each of the eight sections is read on its own worker at once. Every answer carries
 //! its run's seq; an answer for an older run does nothing. The verdict stays "Checking…" until
-//! every section answered. The admin check has its own epoch the same way.
+//! every section answered, or until the command line's deadline (`companion::DEADLINE`), when a
+//! read still out is unknown as it is there (an answer after it still takes its place). The admin
+//! check has its own epoch the same way.
 
 use crate::check::{Dot, Fetched, Local, Release, Rows};
 use crate::helper::Event;
@@ -217,8 +219,10 @@ struct Run {
     devices: Option<crate::devices::DevicesRead>,
     protection: Option<crate::protection::ProtectionRead>,
     win11: Option<crate::win11::Win11Read>,
-    /// When every section had answered.
+    /// When every section had answered, or the deadline passed.
     checked: Option<i64>,
+    /// The deadline passed with a read still out: that section is unknown, not "Checking…".
+    late: bool,
 }
 
 #[derive(Default)]
@@ -266,6 +270,8 @@ pub struct App {
     held: RefCell<Vec<Box<dyn FnOnce() -> Msg>>>,
     check_rows: Rc<VecModel<CheckRow>>,
     check_timer: Timer,
+    /// The run's deadline: a read stuck in a driver never holds the window at "Checking…".
+    run_timer: Timer,
 }
 
 fn s(t: impl AsRef<str>) -> SharedString {
@@ -313,6 +319,7 @@ impl App {
             held: RefCell::new(Vec::new()),
             check_rows: Rc::new(VecModel::default()),
             check_timer: Timer::default(),
+            run_timer: Timer::default(),
         });
         *app.me.borrow_mut() = Rc::downgrade(&app);
         APP.with(|a| *a.borrow_mut() = Rc::downgrade(&app));
@@ -613,6 +620,27 @@ impl App {
         go!(devices, Read::Devices);
         go!(protection, Read::Protection);
         go!(win11, Read::Win11);
+        // The command line's deadline: a read still out then is unknown, so Run again and the
+        // reports come back with what did answer, as the command line gives them.
+        let w = self.me.borrow().clone();
+        self.run_timer.start(TimerMode::SingleShot, crate::companion::DEADLINE, move || {
+            if let Some(a) = w.upgrade() {
+                a.deadline(seq);
+            }
+        });
+    }
+
+    /// The run's deadline passed: what has not answered yet is unknown, and the run is checked.
+    fn deadline(&self, seq: u64) {
+        {
+            let mut st = self.st.borrow_mut();
+            if seq != st.run.seq || st.run.checked.is_some() {
+                return;
+            }
+            st.run.late = true;
+            st.run.checked = Some((self.svc.now)());
+        }
+        self.rebuild();
     }
 
     fn read_in(&self, seq: u64, read: Read) {
@@ -651,8 +679,9 @@ impl App {
         }
     }
 
-    /// The sections from what the run has so far (unanswered ones say "Checking…").
-    fn sections(&self) -> Vec<Section> {
+    /// The sections from what the run has so far (unanswered ones say "Checking…", or past the
+    /// deadline are unknown), and how many of them answered.
+    fn sections(&self) -> (Vec<Section>, usize) {
         let admin = self.admin_view();
         let st = self.st.borrow();
         let r = &st.run;
@@ -660,6 +689,7 @@ impl App {
         let today = (self.svc.local)(now).date;
         let local = self.svc.local.clone();
         let mut out = Vec::new();
+        let mut done = 0;
         for id in Sec::ALL {
             let sec = match id {
                 Sec::Summary => r.summary.as_ref().map(crate::summary::eval),
@@ -685,12 +715,19 @@ impl App {
                     _ => None,
                 },
             };
-            out.push(sec.unwrap_or_else(|| Section::checking(id)));
+            match sec {
+                Some(x) => {
+                    done += 1;
+                    out.push(x);
+                }
+                None if r.late => out.push(crate::companion::timed_out(id)),
+                None => out.push(Section::checking(id)),
+            }
         }
-        out
+        (out, done)
     }
 
-    /// Whether every section answered.
+    /// Whether every section answered, or the run's deadline passed.
     pub fn answered(&self) -> bool {
         self.st.borrow().run.checked.is_some()
     }
@@ -700,7 +737,7 @@ impl App {
     /// Put the state into the window: rows, verdict, detail, bar, status.
     fn rebuild(&self) {
         let Some(ui) = self.ui() else { return };
-        let sections = self.sections();
+        let (sections, done) = self.sections();
         let (ostate, otext) = overall(&sections);
         // The row shown: the user's pick, else the section that needs the most attention.
         let row = {
@@ -802,7 +839,6 @@ impl App {
         // What Windows records of any program run is said where portable mode is (it was About's).
         ui.set_portable_tip(s(self.svc.place.data_dir.as_ref().map(|d| format!("Settings are kept beside the program: {}{}. {PORTABLE_TRACE}", crate::text::clean(&d.display().to_string()), if self.store.is_memory_only() { " (read-only here: not kept)" } else { "" })).unwrap_or_default()));
         // The status line.
-        let done = sections.iter().filter(|x| x.answered).count();
         let when = match st.run.checked {
             Some(t) => {
                 let l = (self.svc.local)(t);
