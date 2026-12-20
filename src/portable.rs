@@ -117,13 +117,21 @@ pub fn place_of_with(exe: &Path, profile: fn() -> Paths) -> Place {
     }
 }
 
-/// Whether `<dir>\VibeCheckup-data` is a link (a junction or a symbolic link). Anyone holding the
-/// stick could plant one to send the settings into another folder, so the window then keeps
-/// them in memory instead.
+/// Whether `<dir>\VibeCheckup-data`, or `config` or `local` right under it, is a link (a junction
+/// or a symbolic link). Anyone holding the stick could plant one to send the settings into
+/// another folder, so the window then keeps them in memory instead, and the command line reads
+/// nothing there (`data_link`). Checked at start only.
 pub fn data_root_is_link(dir: &Path) -> bool {
+    data_link(dir).is_some()
+}
+
+/// The link `data_root_is_link` found: `<dir>\VibeCheckup-data` itself, or `config` or `local`
+/// right under it. None when all three are folders or missing.
+pub fn data_link(dir: &Path) -> Option<PathBuf> {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    std::fs::symlink_metadata(dir.join(DATA_DIR)).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    let data = dir.join(DATA_DIR);
+    [data.clone(), data.join("config"), data.join("local")].into_iter().find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0))
 }
 
 /// The volume's own name (`\\?\Volume{...}\`, without the NUL) for a NUL-terminated root: the

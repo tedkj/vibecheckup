@@ -128,7 +128,7 @@ const CHECK: Cmd = Cmd {
             "--html",
             Type::File(&[".html", ".htm"]),
             Def::None,
-            "Also save the window's report page (Save report) to this file: one self-contained page for the PC's owner, all eight sections, nothing loaded from anywhere and no script, the same personal data withheld as in the JSON. The rules of every output file (the folder must exist, a file there only with --overwrite), checked before the check runs. html_file in the result names it once written. Never opened in a browser.",
+            "Also save the window's report page (Save report) to this file: one self-contained page for the PC's owner, all eight sections, nothing loaded from anywhere and no script, the same personal data withheld as in the JSON. The rules of every output file (the folder must exist, a file there only with --overwrite), checked before the check runs. html_file in the result names it once written. Never opened in a browser. Refused (link) in a portable copy whose VibeCheckup-data, or its config or local folder, is a link: the technician line is never read through one.",
         ),
         Opt::value(
             "--customer",
@@ -259,6 +259,10 @@ pub struct Services {
     pub probe: Box<dyn Fn(&Checked) -> Probe>,
     /// The app's own folders (`folders`), and the other place's, which nothing is written into.
     pub own: Vec<PathBuf>,
+    /// A portable copy's `VibeCheckup-data`, or its `config` or `local`, when that is a link
+    /// (`portable::data_link`, read at start): `check --html`, which reads the technician line
+    /// there, is then refused, naming it. None for an installed copy.
+    pub linked: Option<PathBuf>,
     /// Whether the companion's token is elevated (`cli_guard::elevation`); None: unreadable.
     pub elevated: Option<bool>,
     /// Whether `check` runs the admin disk job (`Reads::admin`): only when the token is elevated
@@ -273,7 +277,7 @@ pub struct Services {
 
 impl Services {
     pub fn real() -> Services {
-        let (p, also) = folders();
+        let (p, also, linked) = folders();
         let prefs = p.config.join("prefs.json");
         #[allow(unused_mut)]
         let mut reads = Reads::system();
@@ -301,6 +305,7 @@ impl Services {
             write: Box::new(guard::write_output),
             probe: Box::new(guard::probe),
             own: [vec![p.config, p.local_data], also].concat(),
+            linked,
             elevated: guard::elevation(),
             admin_read,
             protect_system: guard::elevation() != Some(false),
@@ -357,13 +362,18 @@ impl Places for Services {
 /// home's in a dev-hooks build with VIBECHECKUP_DEV_HOME set, as the window's `main` takes it.
 /// The command line writes nothing there and reads only prefs.json's technician line. With them
 /// the other place's folders, which no output goes into either: the profile's for a portable copy,
-/// `VibeCheckup-data` beside the exe for an installed one; none for a dev home.
-pub fn folders() -> (crate::host::Paths, Vec<PathBuf>) {
+/// `VibeCheckup-data` beside the exe for an installed one; none for a dev home. Last, for a
+/// portable copy only, the folder of its three that is a link (`portable::data_link`).
+pub fn folders() -> (crate::host::Paths, Vec<PathBuf>, Option<PathBuf>) {
     let exe = crate::portable::final_path(&std::env::current_exe().unwrap_or_default());
     // The profile's folders fetched without Windows opening them (`host::paths_unverified`): a
     // profile redirected to a share is never contacted by any command; its text is judged where
     // it is used (`protected_with`, `tech_line`).
     let place = crate::portable::place_of_with(&exe, crate::host::paths_unverified);
+    // An installed copy's own folders behind a link are used as in 0.2.5: the rule is the
+    // portable data folder's.
+    #[allow(unused_mut)]
+    let mut linked = place.portable.and(exe.parent()).and_then(crate::portable::data_link);
     #[allow(unused_mut)]
     let mut also = match (&place.portable, exe.parent()) {
         (Some(_), _) => {
@@ -383,8 +393,9 @@ pub fn folders() -> (crate::host::Paths, Vec<PathBuf>) {
     if let Some(home) = std::env::var_os("VIBECHECKUP_DEV_HOME").map(PathBuf::from) {
         p = crate::host::Paths { config: home.join("config"), local_data: home.join("local") };
         also = Vec::new();
+        linked = None;
     }
-    (p, also)
+    (p, also, linked)
 }
 
 /// The technician line from prefs.json (`Prefs::tech_line`, after the window's own
@@ -903,6 +914,13 @@ fn check_summary(overall: &Txt, sections: &[(Section, bool)], (admin_disks, not_
 }
 
 fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
+    // `--html` reads the technician line from the app's own folder: a portable copy's folder that
+    // is a link is never read through, so that check is refused before any work, naming the link.
+    if call.file("--html").is_some()
+        && let Some(link) = &s.linked
+    {
+        return Outcome::fail(Failure::refused("VibeCheckup's data folder beside the exe leads elsewhere through a link, which the command line never follows, so nothing was checked.", "link").with_path(link));
+    }
     let started = Instant::now();
     // The admin disk job only in a shell already elevated, and only for the storage section.
     let admin_read = s.admin_read && a.sections.contains(&Sec::Storage);
@@ -944,7 +962,7 @@ fn check(a: &CheckArgs, s: &Services, call: &Call) -> Outcome<J> {
         let page_admin = answers.admin.clone().unwrap_or(Admin::NotRun);
         let page: Vec<Section> = sections(&answers, &a.sections, now, &s.local, &page_admin).iter().map(|(x, _)| mask_section(x, a.private, &mut seen)).collect();
         let model = page.iter().find(|x| x.id == Sec::Summary).map(|x| x.summary.clone()).unwrap_or(Txt::Raw(String::new()));
-        let report = crate::report::Report { sections: page, checked: (s.local)(now), pc_name, model, serial, customer: a.customer.clone().unwrap_or_default(), tech: (s.tech)(), version: crate::VERSION.into() };
+        let report = crate::report::Report { sections: page, checked: (s.local)(now), pc_name, model, serial, customer: a.customer.clone().unwrap_or_default(), tech: if html.is_some() { (s.tech)() } else { String::new() }, version: crate::VERSION.into() };
         if let Some(f) = html {
             match call.write("--html", crate::report::html(&report).as_bytes()) {
                 Ok(()) => html_file = Some(f.path.shown().to_string_lossy().into_owned()),

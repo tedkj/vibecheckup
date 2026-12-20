@@ -330,7 +330,10 @@ impl App {
         app.show_rows(&Rows::idle());
         app.wire(ui);
         app.about(ui);
-        if app.store.broken() {
+        // A read-only portable copy writes nothing, so it keeps no copy aside either.
+        if app.store.broken() && app.store.is_memory_only() {
+            app.toast("prefs.json could not be read: the settings are back to their defaults.", ToastKind::Error, None);
+        } else if app.store.broken() {
             app.toast("prefs.json could not be read: the settings are back to their defaults, and the old file will be kept as prefs.json.broken.", ToastKind::Error, None);
         }
         if app.svc.place.portable.is_some() && app.store.is_memory_only() {
