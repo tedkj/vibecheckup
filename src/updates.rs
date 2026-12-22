@@ -164,6 +164,11 @@ pub fn windows_update(title: &str) -> bool {
     kb(title).is_some_and(|k| !DEFENDER.contains(&k.as_str()))
 }
 
+/// The monthly Malicious Software Removal Tool (KB890830) and the Windows Security platform
+/// (KB5007651): Windows' own, but they keep coming when its cumulative updates do not, so they do
+/// not show that Windows is being updated. One that fails is still told.
+const KEEP_COMING: [&str; 2] = ["KB890830", "KB5007651"];
+
 /// The same update: the same KB number, or (without one) the same title.
 fn same_update(a: &str, b: &str) -> bool {
     match (kb(a), kb(b)) {
@@ -191,8 +196,9 @@ pub fn eval(r: &UpdatesRead, now: i64, local: &dyn Fn(i64) -> Stamp) -> (Vec<Fin
         g.add(t("Last update of anything"), Txt::Join(vec![Txt::Stamp(local(e.time)), raw(e.title.clone())], " · "));
     }
     // Windows' own updates: the ones with a KB number, Defender's daily definitions aside (they
-    // come every day even when Windows Update itself is stuck); store apps and drivers have no KB.
-    let newest = installed.iter().filter(|e| windows_update(&e.title)).max_by_key(|e| e.time);
+    // come every day even when Windows Update itself is stuck) and the two in `KEEP_COMING`;
+    // store apps and drivers have no KB.
+    let newest = installed.iter().filter(|e| windows_update(&e.title) && !kb(&e.title).is_some_and(|k| KEEP_COMING.contains(&k.as_str()))).max_by_key(|e| e.time);
     // A read cut short (the cap, or the log stopped answering) covers only what came.
     let cut = r.partial.is_some() || events.len() >= MAX_EVENTS;
     match newest {
