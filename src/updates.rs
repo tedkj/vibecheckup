@@ -73,7 +73,7 @@ fn unescape(s: &str) -> String {
 }
 
 /// The text of the first `<tag …>text</tag>`.
-fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+pub(crate) fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     let open = format!("<{tag}");
     let mut from = 0;
     while let Some(i) = xml[from..].find(&open) {

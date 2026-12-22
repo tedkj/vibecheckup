@@ -24,6 +24,9 @@ pub struct FileHistory {
     /// (over `FH_CONFIG_MAX`), or the local app data folder it lives in is not known (then
     /// nothing was looked at, so it is never called not set up).
     pub unknown: bool,
+    /// Set up once and then turned off, as Config1.xml itself says (`configured` is then false:
+    /// nothing is being backed up).
+    pub turned_off: bool,
     pub target: Option<String>,
     /// The fhsvc service: Some(running).
     pub service_running: Option<bool>,
@@ -104,9 +107,12 @@ pub fn file_history_at(path: Option<&Path>) -> FileHistory {
 }
 
 /// Set up, with the target Config1.xml's bytes name (UTF-16 with a byte-order mark, or UTF-8).
+/// Turning File History off leaves the file there with `<DPStatus>Disabled</DPStatus>` in it: that
+/// is turned off, no backup. Any other status, or none, is set up.
 fn configured_by(b: &[u8]) -> FileHistory {
     let s = if b.starts_with(&[0xFF, 0xFE]) { String::from_utf16_lossy(&b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8_lossy(b).into_owned() };
-    FileHistory { configured: true, target: fh_target(&s), ..FileHistory::default() }
+    let turned_off = crate::updates::element(&s, "DPStatus").is_some_and(|v| v.trim() == "Disabled");
+    FileHistory { configured: !turned_off, turned_off, target: fh_target(&s), ..FileHistory::default() }
 }
 
 /// `file_history_at` for the command line, by the startup folders' rule (`hints::judged_read`):

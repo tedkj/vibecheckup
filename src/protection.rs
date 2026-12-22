@@ -169,6 +169,8 @@ pub fn eval(r: &ProtectionRead) -> Section {
             Some(tg) => tf("set up, to {0}", vec![raw(tg.clone())]),
             None => t("set up"),
         }
+    } else if fh.turned_off {
+        t("set up, but turned off")
     } else {
         t("not set up")
     });
