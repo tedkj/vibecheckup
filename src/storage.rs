@@ -2,7 +2,7 @@
 //! and what the admin check (the helper) added. Conservative verdicts with the raw values
 //! beside them; a health that could not be read is unknown, never "healthy".
 
-use crate::disks::{DiskRead, StorageRead, VolumeRead, bus, bus_name};
+use crate::disks::{BITLOCKER_LOCKED, DiskRead, StorageRead, VolumeRead, bus, bus_name};
 use crate::helper::{DiskRaw, what};
 use crate::nvme;
 use crate::say::{Personal, Txt, int, private, raw, t, tf};
@@ -273,7 +273,11 @@ fn volume_line(v: &VolumeRead) -> Txt {
     if !v.label.is_empty() {
         parts.push(raw(v.label.clone()));
     }
-    parts.push(raw(v.fs.clone()));
+    parts.push(match &v.fs {
+        Ok(fs) => raw(fs.clone()),
+        Err(BITLOCKER_LOCKED) => t("locked by BitLocker"),
+        Err(e) => tf("could not be read (error {0})", vec![raw(e.to_string())]),
+    });
     if let (Some(free), Some(size)) = (v.free, v.size) {
         parts.push(tf("{0} free of {1}", vec![Txt::Bytes(free), Txt::Bytes(size)]));
     }
@@ -375,6 +379,10 @@ pub fn eval(r: &StorageRead, admin: &Admin) -> Section {
     for v in volumes {
         let key = if v.system { tf("{0} (Windows)", vec![raw(v.root.clone())]) } else { raw(v.root.clone()) };
         vg.mono(key, volume_line(v));
+        // A locked drive is as its owner left it: the row says so, and Protection says the rest.
+        if let Err(e) = v.fs && e != BITLOCKER_LOCKED {
+            s.find(Finding::new(Level::Unknown, tf("Drive {0} could not be read (error {1}).", vec![raw(v.root.clone()), raw(e.to_string())])));
+        }
         let (Some(free), Some(size)) = (v.free, v.size) else { continue };
         let low = free < 20 * GB || free * 10 < size;
         if v.system && low {

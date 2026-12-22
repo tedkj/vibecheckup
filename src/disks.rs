@@ -250,7 +250,9 @@ pub struct VolumeRead {
     /// "C:\" (or the first mount point).
     pub root: String,
     pub label: String,
-    pub fs: String,
+    /// The file system's name, or why Windows could not read the volume (a damaged or unformatted
+    /// drive, or one BitLocker keeps locked).
+    pub fs: Result<String, u32>,
     pub size: Option<u64>,
     pub free: Option<u64>,
     /// The disks it lies on (numbers), or why that could not be read.
@@ -262,6 +264,15 @@ pub struct VolumeRead {
 pub struct StorageRead {
     pub disks: Result<Vec<DiskRead>, u32>,
     pub volumes: Result<Vec<VolumeRead>, u32>,
+}
+
+/// FVE_E_LOCKED_VOLUME: what every read of a drive that BitLocker keeps locked answers.
+pub const BITLOCKER_LOCKED: u32 = 0x8031_0000;
+
+/// A drive with no medium in it, such as an empty card reader (ERROR_NOT_READY,
+/// ERROR_NO_MEDIA_IN_DRIVE): the only error that leaves a drive letter out of the list.
+fn no_medium(error: u32) -> bool {
+    matches!(error, 21 | 1112)
 }
 
 /// At most this many disks and volumes.
@@ -379,8 +390,10 @@ fn read_volume(vol: &[u16], system: &str) -> Option<VolumeRead> {
     rz.push(0);
     let (mut label, mut fs) = ([0u16; 261], [0u16; 64]);
     // SAFETY: a NUL-terminated root, buffers and their lengths.
-    if unsafe { GetVolumeInformationW(rz.as_ptr(), label.as_mut_ptr(), label.len() as u32, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), fs.as_mut_ptr(), fs.len() as u32) } == 0 {
-        return None; // no medium (an empty card reader)
+    let known = unsafe { GetVolumeInformationW(rz.as_ptr(), label.as_mut_ptr(), label.len() as u32, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), fs.as_mut_ptr(), fs.len() as u32) } != 0;
+    let fs = if known { Ok(crate::win::from_wide(&fs)) } else { Err(crate::win::last_error()) };
+    if fs.as_ref().is_err_and(|e| no_medium(*e)) {
+        return None;
     }
     let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
     // SAFETY: a root path and three out values.
@@ -399,7 +412,7 @@ fn read_volume(vol: &[u16], system: &str) -> Option<VolumeRead> {
         system: root.eq_ignore_ascii_case(system),
         root,
         label: crate::text::clean_max(&crate::win::from_wide(&label), 64),
-        fs: crate::win::from_wide(&fs),
+        fs,
         size: sized.then_some(total),
         free: sized.then_some(avail),
         disks,

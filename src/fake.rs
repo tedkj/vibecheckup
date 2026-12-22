@@ -209,7 +209,7 @@ pub fn disk(n: u32, product: &str, b: u8, hdd: bool, size: u64, nvme: Option<Vec
 }
 
 pub fn volume(root: &str, label: &str, disk: u32, free: u64, size: u64, system: bool) -> VolumeRead {
-    VolumeRead { root: root.into(), label: label.into(), fs: "NTFS".into(), size: Some(size), free: Some(free), disks: Ok(vec![disk]), system }
+    VolumeRead { root: root.into(), label: label.into(), fs: Ok("NTFS".into()), size: Some(size), free: Some(free), disks: Ok(vec![disk]), system }
 }
 
 const GB: u64 = 1_000_000_000;
