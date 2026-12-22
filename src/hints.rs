@@ -70,7 +70,8 @@ pub fn read_with(judged: bool) -> StartupRead {
     if judged {
         list_judged(&mut r, folders);
     } else {
-        list_folders(&mut r, folders);
+        let named = startup_folders(&crate::host::known_folder_unverified, &FOLDERID_Startup, &FOLDERID_CommonStartup);
+        list_folders(&mut r, folders, named);
     }
     let lists: [(Place, Root, &str); 5] = [
         (Place::UserRun, HKEY_CURRENT_USER, "Run"),
@@ -92,9 +93,28 @@ fn startup_folders(fetch: &dyn Fn(&windows_sys::core::GUID) -> Option<std::path:
     [(Place::UserFolder, fetch(user)), (Place::CommonFolder, fetch(common))]
 }
 
+/// Whether a path is on a share (a mapped drive letter too) or on a drive letter that is not there
+/// now, told from its text and this PC's own drive table: nothing is opened or contacted.
+fn off_this_pc_now(p: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(x)) = p.components().next() else { return false };
+    match x.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+            let root = crate::win::wide(&format!("{}:\\", d as char));
+            // SAFETY: a NUL-terminated drive root. 1: no such drive now; 4: a network drive.
+            matches!(unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) }, 1 | 4)
+        }
+        _ => false,
+    }
+}
+
 /// The window's listing of the startup folders (as it always was: by name, whatever they are).
-fn list_folders(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf>); 2]) {
-    for (p, dir) in folders {
+/// Windows gives no path for a folder it cannot reach, so `named` has the same two folders as the
+/// user's settings name them: one that is missing because its share or drive is away is counted
+/// unreadable; one missing on a drive that is there has nothing in it.
+fn list_folders(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf>); 2], named: [(Place, Option<std::path::PathBuf>); 2]) {
+    for ((p, dir), (_, named)) in folders.into_iter().zip(named) {
         if let Some(dir) = dir {
             match std::fs::read_dir(&dir) {
                 Ok(it) => {
@@ -105,9 +125,11 @@ fn list_folders(r: &mut StartupRead, folders: [(Place, Option<std::path::PathBuf
                         }
                     }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !off_this_pc_now(&dir) => {}
                 Err(_) => r.unreadable += 1,
             }
+        } else if named.is_some_and(|d| off_this_pc_now(&d)) {
+            r.unreadable += 1;
         }
     }
 }
