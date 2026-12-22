@@ -100,7 +100,7 @@ A real run:
 > VibeCheckup-cli.exe check --section win11
 {
   "app": "vibecheckup",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "contract": 2,
   "elevated": false,
   "command": "check",
