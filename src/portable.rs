@@ -118,7 +118,7 @@ pub fn place_of_with(exe: &Path, profile: fn() -> Paths) -> Place {
 }
 
 /// Whether `<dir>\VibeCheckup-data`, or `config` or `local` right under it, is a link (a junction
-/// or a symbolic link). Anyone holding the stick could plant one to send the settings into
+/// or a symbolic link; a folder OneDrive keeps is not one). Anyone holding the stick could plant one to send the settings into
 /// another folder, so the window then keeps them in memory instead, and the command line reads
 /// nothing there (`data_link`). Checked at start only.
 pub fn data_root_is_link(dir: &Path) -> bool {
@@ -128,10 +128,10 @@ pub fn data_root_is_link(dir: &Path) -> bool {
 /// The link `data_root_is_link` found: `<dir>\VibeCheckup-data` itself, or `config` or `local`
 /// right under it. None when all three are folders or missing.
 pub fn data_link(dir: &Path) -> Option<PathBuf> {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     let data = dir.join(DATA_DIR);
-    [data.clone(), data.join("config"), data.join("local")].into_iter().find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0))
+    // `is_symlink` is true for symbolic links and junctions alike, and false for a folder that only
+    // carries another program's mark, such as one OneDrive keeps.
+    [data.clone(), data.join("config"), data.join("local")].into_iter().find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
 /// The volume's own name (`\\?\Volume{...}\`, without the NUL) for a NUL-terminated root: the
