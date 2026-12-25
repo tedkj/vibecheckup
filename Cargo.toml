@@ -102,3 +102,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Shrink both executables without changing how the renderer and other dependencies are built.
+[profile.release.package.vibecheckup]
+opt-level = "s"
