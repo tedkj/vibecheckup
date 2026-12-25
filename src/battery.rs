@@ -39,6 +39,7 @@ pub struct BatteriesRead {
 pub const RELATIVE: u32 = 0x4000_0000;
 pub const ON_LINE: u32 = 1;
 pub const CHARGING: u32 = 4;
+const UNKNOWN_CAPACITY: u32 = u32::MAX;
 
 /// BATTERY_INFORMATION (36 bytes).
 pub fn parse_info(b: &[u8]) -> Option<Info> {
@@ -63,8 +64,7 @@ pub fn parse_status(b: &[u8]) -> Option<Status> {
 /// a new battery may hold more than designed). None when not reported (relative capacities,
 /// zero or unknown numbers).
 pub fn health(i: &Info) -> Option<u32> {
-    const UNKNOWN: u32 = 0xFFFF_FFFF;
-    if i.capabilities & RELATIVE != 0 || i.designed == 0 || i.full == 0 || i.designed == UNKNOWN || i.full == UNKNOWN {
+    if i.capabilities & RELATIVE != 0 || i.designed == 0 || i.full == 0 || i.designed == UNKNOWN_CAPACITY || i.full == UNKNOWN_CAPACITY {
         return None;
     }
     Some(((u64::from(i.full) * 100 + u64::from(i.designed) / 2) / u64::from(i.designed)).min(100) as u32)
@@ -111,7 +111,11 @@ pub fn eval(r: &BatteriesRead) -> Section {
         match &b.info {
             Ok(info) => {
                 let rel = info.capabilities & RELATIVE != 0;
-                let unit = |v: u32| if rel { tf("{0} (relative)", vec![int(v)]) } else { tf("{0} mWh", vec![int(v)]) };
+                let unit = |v: u32| match v {
+                    UNKNOWN_CAPACITY => t("not reported"),
+                    _ if rel => tf("{0} (relative)", vec![int(v)]),
+                    _ => tf("{0} mWh", vec![int(v)]),
+                };
                 g.mono(t("Designed capacity"), unit(info.designed));
                 g.mono(t("Full charge capacity"), unit(info.full));
                 g.mono(t("Cycle count"), if info.cycles == 0 { t("not reported") } else { int(info.cycles) });
@@ -153,9 +157,11 @@ pub fn eval(r: &BatteriesRead) -> Section {
                 }
                 if let Ok(st) = &b.status {
                     g.add(t("Power"), if st.power_state & ON_LINE != 0 { if st.power_state & CHARGING != 0 { t("on AC, charging") } else { t("on AC") } } else { t("on battery") });
-                    if rel {
+                    if st.capacity == UNKNOWN_CAPACITY || (!rel && matches!(info.full, 0 | UNKNOWN_CAPACITY)) {
+                        g.mono(t("Charge now"), t("not reported"));
+                    } else if rel {
                         g.mono(t("Charge now"), tf("{0} %", vec![int(st.capacity.min(100))]));
-                    } else if info.full > 0 && st.capacity != 0xFFFF_FFFF {
+                    } else {
                         g.mono(t("Charge now"), tf("{0} %", vec![int(((u64::from(st.capacity) * 100) / u64::from(info.full)).min(100) as u32)]));
                     }
                 }

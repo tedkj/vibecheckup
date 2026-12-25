@@ -383,7 +383,13 @@ pub fn eval(r: &StorageRead, admin: &Admin) -> Section {
         if let Err(e) = v.fs && e != BITLOCKER_LOCKED {
             s.find(Finding::new(Level::Unknown, tf("Drive {0} could not be read (error {1}).", vec![raw(v.root.clone()), raw(e.to_string())])));
         }
-        let (Some(free), Some(size)) = (v.free, v.size) else { continue };
+        let (Some(free), Some(size)) = (v.free, v.size) else {
+            // The filesystem and free space are separate Windows queries.
+            if v.system && v.fs.is_ok() {
+                s.find(Finding::new(Level::Unknown, tf("The free space on the Windows drive ({0}) could not be read.", vec![raw(v.root.clone())])));
+            }
+            continue;
+        };
         let low = free < 20 * GB || free * 10 < size;
         if v.system && low {
             s.find(Finding::new(Level::Warn, tf("Only {0} free on the Windows drive ({1}). Windows needs about 20 GB free to update.", vec![Txt::Bytes(free), raw(v.root.clone())])).fix(Fix::FreeSpace));
