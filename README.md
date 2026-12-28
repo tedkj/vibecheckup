@@ -30,7 +30,7 @@ installed. It is written in Rust with a native Slint interface, with no browser 
   password (or PIN) at that prompt.
 - **Verdicts are careful.** A false alarm in front of a customer costs trust, so a disk is only
   called failing on clear signs, and anything it couldn't read says "unknown", never "fine".
-- **No temperatures.** Reading the processor's or graphics card's temperature needs a kernel
+- **No processor or graphics temperatures.** Reading the processor's or graphics card's temperature needs a kernel
   driver, which Windows Defender now blocks, so VibeCheckup doesn't.
 - **The report** is one self-contained HTML file: no scripts, nothing loaded from the internet,
   readable in black and white. It opens in your browser, where you print it. It includes the PC's
@@ -172,7 +172,7 @@ Builds are not reproducible yet. The hash and the signature show that your downl
 published file. They do not show that it was built from this source.
 
 There is a portable copy too, `VibeCheckup_<version>_x64-portable.zip`, on the same release page: the
-same two signed exes with a file named `portable` beside them, and no installer. Unzip it anywhere
+same two signed exes with a file named `portable` beside them, and no installer. Unzip it to a folder of your own
 and start `VibeCheckup.exe`; it keeps what it saves in `VibeCheckup-data` next to the exe. Its SHA-256 is in
 `SHA256SUMS.txt` as well.
 
